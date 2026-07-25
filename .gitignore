@@ -1,0 +1,34 @@
+# dependencies
+/node_modules
+
+# Next.js
+/.next
+/out
+
+# generated output
+/src/generated/prisma
+
+# local data and environment
+/.env
+/.env.local
+/.env.*.local
+/prisma/dev.db
+/prisma/dev.db-journal
+
+# tests and coverage
+/coverage
+
+# editor and operating system
+.DS_Store
+*.swp
+*.swo
+
+# logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts

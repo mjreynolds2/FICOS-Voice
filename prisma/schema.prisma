@@ -1,0 +1,422 @@
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  importFileExtension = "ts"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+enum AgencyRole {
+  OWNER
+  ADMIN
+  MEMBER
+}
+
+enum LeadStatus {
+  NEW
+  CONTACTED
+  QUALIFYING
+  APPOINTMENT_SET
+  QUOTED
+  WON
+  LOST
+  DO_NOT_CONTACT
+}
+
+enum ContactMethod {
+  PHONE
+  EMAIL
+  SMS
+}
+
+enum ConsentStatus {
+  AFFIRMED
+  DENIED
+  UNKNOWN
+  WITHDRAWN
+}
+
+enum ActorType {
+  HUMAN
+  AI
+  SYSTEM
+  INTEGRATION
+}
+
+enum IntakeCompletionState {
+  NOT_STARTED
+  PARTIAL
+  COMPLETE
+  UNKNOWN
+}
+
+enum CallStatus {
+  QUEUED
+  RINGING
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+  CANCELED
+  TRANSFERRED
+}
+
+enum CallDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum CallOutcome {
+  NO_ANSWER
+  CONNECTED
+  QUALIFIED
+  APPOINTMENT_SET
+  TRANSFERRED
+  DECLINED
+  FAILED
+  UNKNOWN
+}
+
+enum CallEventType {
+  CREATED
+  QUEUED
+  RINGING
+  ANSWERED
+  AI_JOINED
+  TRANSFER_REQUESTED
+  TRANSFER_COMPLETED
+  COMPLETED
+  FAILED
+  CRM_SYNC_REQUESTED
+  CRM_SYNC_COMPLETED
+}
+
+enum TranscriptSpeaker {
+  ASSISTANT
+  LEAD
+  AGENT
+  SYSTEM
+}
+
+enum AuditEventType {
+  CREATED
+  UPDATED
+  ASSIGNED
+  STATUS_CHANGED
+  CONSENT_RECORDED
+  INTAKE_UPDATED
+  CALL_RECORDED
+  TRANSFERRED
+  CRM_SYNCED
+  ACCESSED
+}
+
+enum SyncStatus {
+  NOT_REQUESTED
+  PENDING
+  SUCCEEDED
+  FAILED
+}
+
+enum IdempotencyStatus {
+  IN_PROGRESS
+  COMPLETED
+  FAILED
+}
+
+model User {
+  id                 String             @id @default(cuid())
+  email              String             @unique
+  name               String
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  memberships        AgencyMembership[]
+  assignedLeads      Lead[]             @relation("LeadAssignee")
+  capturedConsents   ConsentRecord[]     @relation("ConsentCapturedBy")
+  initiatedCalls     Call[]              @relation("CallInitiatedBy")
+  authoredAuditEvents AuditEvent[]        @relation("AuditActorUser")
+}
+
+model Agency {
+  id                 String              @id @default(cuid())
+  name               String
+  slug               String              @unique
+  phone              String?
+  timezone           String              @default("America/Denver")
+  createdAt          DateTime            @default(now())
+  updatedAt          DateTime            @updatedAt
+  memberships        AgencyMembership[]
+  leads              Lead[]
+  consentRecords     ConsentRecord[]
+  calls              Call[]
+  auditEvents        AuditEvent[]
+  idempotencyRecords IdempotencyRecord[]
+}
+
+model AgencyMembership {
+  id        String     @id @default(cuid())
+  userId    String
+  agencyId  String
+  role      AgencyRole
+  createdAt DateTime   @default(now())
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agency    Agency     @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, agencyId])
+  @@index([agencyId, role])
+}
+
+model Lead {
+  id                 String          @id @default(cuid())
+  agencyId           String
+  assignedToId       String?
+  externalCrmId      String?
+  firstName          String
+  lastName           String
+  status             LeadStatus      @default(NEW)
+  source             String?
+  notes              String?
+  lastContactedAt    DateTime?
+  createdAt          DateTime        @default(now())
+  updatedAt          DateTime        @updatedAt
+  agency             Agency          @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  assignedTo         User?           @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  contacts           LeadContact[]
+  consentRecords     ConsentRecord[]
+  autoIntake         AutoIntake?
+  homeIntake         HomeIntake?
+  calls              Call[]
+  auditEvents        AuditEvent[]
+
+  @@index([agencyId, status])
+  @@index([assignedToId])
+  @@index([createdAt])
+}
+
+model LeadContact {
+  id             String          @id @default(cuid())
+  leadId         String
+  method         ContactMethod
+  value          String
+  label          String?
+  isPrimary      Boolean         @default(false)
+  verifiedAt     DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+  lead           Lead            @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  consentRecords ConsentRecord[]
+
+  @@unique([leadId, method, value])
+  @@index([leadId, isPrimary])
+}
+
+model ConsentRecord {
+  id               String        @id @default(cuid())
+  agencyId         String
+  leadId           String
+  contactId        String?
+  method           ContactMethod
+  status           ConsentStatus
+  actorType        ActorType
+  source           String
+  notes            String?
+  capturedAt       DateTime
+  expiresAt        DateTime?
+  createdByUserId  String?
+  createdAt        DateTime      @default(now())
+  agency           Agency        @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  lead             Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  contact          LeadContact?  @relation(fields: [contactId], references: [id], onDelete: SetNull)
+  createdByUser    User?         @relation("ConsentCapturedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([leadId, method, capturedAt])
+  @@index([agencyId, status])
+}
+
+model AutoIntake {
+  id                        String                  @id @default(cuid())
+  leadId                    String                  @unique
+  completionState           IntakeCompletionState  @default(NOT_STARTED)
+  currentlyInsured          Boolean?
+  currentlyInsuredUnknown   Boolean                 @default(false)
+  currentCarrier            String?
+  currentCarrierUnknown     Boolean                 @default(false)
+  policyExpirationDate      DateTime?
+  policyExpirationUnknown   Boolean                 @default(false)
+  desiredEffectiveDate      DateTime?
+  desiredEffectiveUnknown   Boolean                 @default(false)
+  coverageNotes             String?
+  createdAt                 DateTime                 @default(now())
+  updatedAt                 DateTime                 @updatedAt
+  lead                      Lead                     @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  drivers                   Driver[]
+  vehicles                  Vehicle[]
+}
+
+model Driver {
+  id                   String     @id @default(cuid())
+  autoIntakeId         String
+  firstName            String
+  lastName             String
+  dateOfBirth          DateTime?
+  dateOfBirthUnknown   Boolean    @default(false)
+  licenseState         String?
+  licenseStateUnknown  Boolean    @default(false)
+  licenseNumber        String?
+  licenseNumberUnknown Boolean    @default(false)
+  isPrimary            Boolean    @default(false)
+  createdAt            DateTime   @default(now())
+  updatedAt            DateTime   @updatedAt
+  autoIntake           AutoIntake @relation(fields: [autoIntakeId], references: [id], onDelete: Cascade)
+
+  @@index([autoIntakeId])
+}
+
+model Vehicle {
+  id               String     @id @default(cuid())
+  autoIntakeId     String
+  year             Int?
+  yearUnknown      Boolean    @default(false)
+  make             String?
+  makeUnknown      Boolean    @default(false)
+  model            String?
+  modelUnknown     Boolean    @default(false)
+  vin              String?
+  vinUnknown       Boolean    @default(false)
+  ownership        String?
+  primaryUse       String?
+  annualMileage    Int?
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+  autoIntake       AutoIntake @relation(fields: [autoIntakeId], references: [id], onDelete: Cascade)
+
+  @@index([autoIntakeId])
+}
+
+model HomeIntake {
+  id                         String                 @id @default(cuid())
+  leadId                     String                 @unique
+  completionState            IntakeCompletionState @default(NOT_STARTED)
+  propertyAddressLine1       String?
+  propertyCity               String?
+  propertyState              String?
+  propertyPostalCode         String?
+  dwellingUse                String?
+  dwellingUseUnknown         Boolean                @default(false)
+  yearBuilt                  Int?
+  yearBuiltUnknown           Boolean                @default(false)
+  squareFeet                 Int?
+  squareFeetUnknown          Boolean                @default(false)
+  roofYear                   Int?
+  roofYearUnknown            Boolean                @default(false)
+  currentlyInsured           Boolean?
+  currentlyInsuredUnknown    Boolean                @default(false)
+  currentCarrier             String?
+  currentCarrierUnknown      Boolean                @default(false)
+  coverageNotes              String?
+  createdAt                  DateTime                @default(now())
+  updatedAt                  DateTime                @updatedAt
+  lead                       Lead                    @relation(fields: [leadId], references: [id], onDelete: Cascade)
+}
+
+model Call {
+  id                    String          @id @default(cuid())
+  agencyId              String
+  leadId                String
+  initiatedByUserId     String?
+  externalCallId        String?         @unique
+  direction             CallDirection
+  status                CallStatus
+  outcome               CallOutcome?
+  actorType             ActorType
+  startedAt             DateTime?
+  answeredAt            DateTime?
+  endedAt               DateTime?
+  durationSeconds       Int?
+  transferRequestedAt   DateTime?
+  transferCompletedAt   DateTime?
+  transferredToPhone    String?
+  crmSyncStatus         SyncStatus      @default(NOT_REQUESTED)
+  summary               String?
+  createdAt             DateTime        @default(now())
+  updatedAt             DateTime        @updatedAt
+  agency                Agency          @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  lead                  Lead            @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  initiatedByUser       User?           @relation("CallInitiatedBy", fields: [initiatedByUserId], references: [id], onDelete: SetNull)
+  events                CallEvent[]
+  transcriptEntries     TranscriptEntry[]
+
+  @@index([agencyId, createdAt])
+  @@index([leadId, createdAt])
+  @@index([status])
+}
+
+model CallEvent {
+  id         String        @id @default(cuid())
+  callId     String
+  type       CallEventType
+  actorType  ActorType
+  occurredAt DateTime
+  metadata   Json?
+  createdAt  DateTime      @default(now())
+  call       Call          @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@index([callId, occurredAt])
+  @@index([type])
+}
+
+model TranscriptEntry {
+  id          String            @id @default(cuid())
+  callId      String
+  speaker     TranscriptSpeaker
+  sequence    Int
+  content     String
+  startedAtMs Int?
+  endedAtMs   Int?
+  isFinal     Boolean           @default(true)
+  createdAt   DateTime          @default(now())
+  call        Call              @relation(fields: [callId], references: [id], onDelete: Cascade)
+
+  @@unique([callId, sequence])
+}
+
+model AuditEvent {
+  id          String         @id @default(cuid())
+  agencyId    String
+  leadId      String?
+  actorUserId String?
+  actorType   ActorType
+  eventType   AuditEventType
+  entityType  String
+  entityId    String
+  summary     String
+  metadata    Json?
+  occurredAt  DateTime
+  createdAt   DateTime       @default(now())
+  agency      Agency         @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  lead        Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  actorUser   User?          @relation("AuditActorUser", fields: [actorUserId], references: [id], onDelete: SetNull)
+
+  @@index([agencyId, occurredAt])
+  @@index([leadId, occurredAt])
+  @@index([entityType, entityId])
+}
+
+model IdempotencyRecord {
+  id              String            @id @default(cuid())
+  agencyId        String
+  commandName     String
+  idempotencyKey  String
+  requestHash     String
+  status          IdempotencyStatus
+  responsePayload Json?
+  errorMessage    String?
+  expiresAt       DateTime?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  agency          Agency            @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@unique([agencyId, commandName, idempotencyKey])
+  @@index([expiresAt])
+}
