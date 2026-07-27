@@ -3,6 +3,7 @@ import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import {
   ActorType,
   AgencyRole,
+  AnswerState,
   AuditEventType,
   CallDirection,
   CallEventType,
@@ -14,6 +15,9 @@ import {
   LeadStatus,
   PrismaClient,
   SyncStatus,
+  TaskStatus,
+  TaskType,
+  TimelineEventType,
   TranscriptSpeaker,
 } from "../src/generated/prisma/client";
 
@@ -29,11 +33,60 @@ const prisma = new PrismaClient({
 
 const at = (value: string) => new Date(value);
 
+async function dropImmutableTriggers() {
+  await prisma.$executeRawUnsafe(
+    'DROP TRIGGER IF EXISTS "TimelineEvent_prevent_update"',
+  );
+  await prisma.$executeRawUnsafe(
+    'DROP TRIGGER IF EXISTS "TimelineEvent_prevent_delete"',
+  );
+  await prisma.$executeRawUnsafe(
+    'DROP TRIGGER IF EXISTS "AuditEvent_prevent_update"',
+  );
+  await prisma.$executeRawUnsafe(
+    'DROP TRIGGER IF EXISTS "AuditEvent_prevent_delete"',
+  );
+}
+
+async function restoreImmutableTriggers() {
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "TimelineEvent_prevent_update"
+    BEFORE UPDATE ON "TimelineEvent"
+    BEGIN
+      SELECT RAISE(ABORT, 'Timeline events are immutable');
+    END
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "TimelineEvent_prevent_delete"
+    BEFORE DELETE ON "TimelineEvent"
+    BEGIN
+      SELECT RAISE(ABORT, 'Timeline events are immutable');
+    END
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "AuditEvent_prevent_update"
+    BEFORE UPDATE ON "AuditEvent"
+    BEGIN
+      SELECT RAISE(ABORT, 'Audit events are immutable');
+    END
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "AuditEvent_prevent_delete"
+    BEFORE DELETE ON "AuditEvent"
+    BEGIN
+      SELECT RAISE(ABORT, 'Audit events are immutable');
+    END
+  `);
+}
+
 async function clearDatabase() {
+  await dropImmutableTriggers();
   await prisma.$transaction([
     prisma.transcriptEntry.deleteMany(),
     prisma.callEvent.deleteMany(),
     prisma.call.deleteMany(),
+    prisma.task.deleteMany(),
+    prisma.timelineEvent.deleteMany(),
     prisma.consentRecord.deleteMany(),
     prisma.driver.deleteMany(),
     prisma.vehicle.deleteMany(),
@@ -49,41 +102,94 @@ async function clearDatabase() {
   ]);
 }
 
+function normalize(method: ContactMethod, value: string) {
+  return method === ContactMethod.EMAIL
+    ? value.toLowerCase()
+    : value.replace(/\D/g, "");
+}
+
+async function createHistory(
+  agencyId: string,
+  leadId: string,
+  actorUserId: string,
+  summary: string,
+  occurredAt: Date,
+) {
+  await prisma.$transaction([
+    prisma.timelineEvent.create({
+      data: {
+        agencyId,
+        leadId,
+        actorUserId,
+        actorType: ActorType.HUMAN,
+        eventType: TimelineEventType.LEAD_CREATED,
+        summary,
+        occurredAt,
+      },
+    }),
+    prisma.auditEvent.create({
+      data: {
+        agencyId,
+        leadId,
+        actorUserId,
+        actorType: ActorType.HUMAN,
+        eventType: AuditEventType.CREATED,
+        entityType: "Lead",
+        entityId: leadId,
+        summary,
+        occurredAt,
+      },
+    }),
+  ]);
+}
+
 async function main() {
   await clearDatabase();
 
-  const user = await prisma.user.create({
+  const owner = await prisma.user.create({
     data: {
       email: "dev.owner@ficos.example",
       name: "Morgan Lee",
     },
   });
-
-  const summit = await prisma.agency.create({
+  const producer = await prisma.user.create({
     data: {
-      name: "Summit Shield Insurance",
+      email: "casey.producer@ficos.example",
+      name: "Casey Nguyen",
+    },
+  });
+  const otherAgencyOwner = await prisma.user.create({
+    data: {
+      email: "taylor.owner@ficos.example",
+      name: "Taylor Brooks",
+    },
+  });
+
+  const agency = await prisma.agency.create({
+    data: {
+      name: "Lone Star Shield Insurance",
       slug: "summit-shield",
-      phone: "(303) 555-0142",
-      timezone: "America/Denver",
+      phone: "(214) 555-0142",
+      timezone: "America/Chicago",
       memberships: {
-        create: {
-          userId: user.id,
-          role: AgencyRole.OWNER,
-        },
+        create: [
+          { userId: owner.id, role: AgencyRole.OWNER },
+          { userId: producer.id, role: AgencyRole.MEMBER },
+        ],
       },
     },
   });
 
-  const redPine = await prisma.agency.create({
+  const otherAgency = await prisma.agency.create({
     data: {
-      name: "Red Pine Risk Partners",
+      name: "Hill Country Risk Partners",
       slug: "red-pine-risk",
-      phone: "(970) 555-0178",
-      timezone: "America/Denver",
+      phone: "(512) 555-0178",
+      timezone: "America/Chicago",
       memberships: {
         create: {
-          userId: user.id,
-          role: AgencyRole.ADMIN,
+          userId: otherAgencyOwner.id,
+          role: AgencyRole.OWNER,
         },
       },
     },
@@ -91,21 +197,24 @@ async function main() {
 
   const jennifer = await prisma.lead.create({
     data: {
-      agencyId: summit.id,
-      assignedToId: user.id,
+      agencyId: agency.id,
+      assignedToId: producer.id,
       firstName: "Jennifer",
       lastName: "Martinez",
       status: LeadStatus.QUALIFYING,
-      source: "Website quote request",
+      source: "Texas website quote request",
+      texasCounty: "Dallas",
       notes:
         "Interested in bundling auto and home. Prefers weekday afternoons.",
       lastContactedAt: at("2026-07-24T20:35:00.000Z"),
+      nextCallbackAt: at("2026-07-28T19:30:00.000Z"),
       createdAt: at("2026-07-22T16:10:00.000Z"),
       contacts: {
         create: [
           {
             method: ContactMethod.PHONE,
-            value: "(720) 555-0136",
+            value: "(214) 555-0136",
+            normalizedValue: "2145550136",
             label: "Mobile",
             isPrimary: true,
             verifiedAt: at("2026-07-22T16:15:00.000Z"),
@@ -113,8 +222,8 @@ async function main() {
           {
             method: ContactMethod.EMAIL,
             value: "jennifer.martinez@example.test",
+            normalizedValue: "jennifer.martinez@example.test",
             label: "Personal",
-            isPrimary: false,
           },
         ],
       },
@@ -122,228 +231,378 @@ async function main() {
         create: {
           completionState: IntakeCompletionState.PARTIAL,
           currentlyInsured: true,
-          currentCarrier: "Frontier Mutual",
-          policyExpirationUnknown: true,
+          currentlyInsuredState: AnswerState.KNOWN,
+          currentCarrier: "Texas Frontier Mutual",
+          currentCarrierState: AnswerState.KNOWN,
+          policyExpirationState: AnswerState.UNKNOWN,
           desiredEffectiveDate: at("2026-08-15T00:00:00.000Z"),
-          coverageNotes:
-            "Wants comparable limits and roadside assistance pricing.",
+          desiredEffectiveState: AnswerState.KNOWN,
+          coverageNotes: "Comparable limits and roadside assistance requested.",
           drivers: {
-            create: [
-              {
-                firstName: "Jennifer",
-                lastName: "Martinez",
-                dateOfBirth: at("1988-04-12T00:00:00.000Z"),
-                licenseState: "CO",
-                licenseNumberUnknown: true,
-                isPrimary: true,
-              },
-            ],
+            create: {
+              firstName: "Jennifer",
+              lastName: "Martinez",
+              dateOfBirth: at("1988-04-12T00:00:00.000Z"),
+              dateOfBirthState: AnswerState.KNOWN,
+              licenseState: "TX",
+              licenseStateState: AnswerState.KNOWN,
+              licenseNumberState: AnswerState.UNKNOWN,
+              isPrimary: true,
+            },
           },
           vehicles: {
-            create: [
-              {
-                year: 2022,
-                make: "Subaru",
-                model: "Outback",
-                vinUnknown: true,
-                ownership: "Financed",
-                primaryUse: "Commute",
-                annualMileage: 10500,
-              },
-            ],
+            create: {
+              year: 2022,
+              yearState: AnswerState.KNOWN,
+              make: "Toyota",
+              makeState: AnswerState.KNOWN,
+              model: "Highlander",
+              modelState: AnswerState.KNOWN,
+              vinState: AnswerState.SKIPPED,
+              ownership: "Financed",
+              primaryUse: "Commute",
+              annualMileage: 11500,
+            },
           },
         },
       },
       homeIntake: {
         create: {
           completionState: IntakeCompletionState.PARTIAL,
-          propertyAddressLine1: "1842 Juniper Ridge Drive",
-          propertyCity: "Lakewood",
-          propertyState: "CO",
-          propertyPostalCode: "80228",
+          propertyAddressLine1: "1842 Cedar Ridge Drive",
+          propertyAddressState: AnswerState.KNOWN,
+          propertyCity: "Dallas",
+          propertyCityState: AnswerState.KNOWN,
+          propertyState: "TX",
+          propertyPostalCode: "75201",
+          propertyPostalCodeState: AnswerState.KNOWN,
+          texasCounty: "Dallas",
+          texasCountyState: AnswerState.KNOWN,
           dwellingUse: "Primary residence",
+          dwellingUseState: AnswerState.KNOWN,
           yearBuilt: 1998,
-          squareFeetUnknown: true,
-          roofYearUnknown: true,
+          yearBuiltState: AnswerState.KNOWN,
+          squareFeetState: AnswerState.UNKNOWN,
+          roofYearState: AnswerState.NOT_ASKED,
           currentlyInsured: true,
-          currentCarrier: "Frontier Mutual",
-          coverageNotes:
-            "Detached two-car garage; remaining property details not collected.",
+          currentlyInsuredState: AnswerState.KNOWN,
+          currentCarrier: "Texas Frontier Mutual",
+          currentCarrierState: AnswerState.KNOWN,
+          coverageNotes: "Detached two-car garage; roof details still needed.",
+        },
+      },
+      tasks: {
+        create: {
+          agencyId: agency.id,
+          assigneeId: producer.id,
+          type: TaskType.CALLBACK,
+          status: TaskStatus.OPEN,
+          title: "Confirm roof age and policy expiration",
+          dueAt: at("2026-07-28T19:30:00.000Z"),
         },
       },
     },
-    include: {
-      contacts: true,
-    },
+    include: { contacts: true },
   });
+
+  await createHistory(
+    agency.id,
+    jennifer.id,
+    owner.id,
+    "Jennifer Martinez was created from a Texas website quote request.",
+    at("2026-07-22T16:10:00.000Z"),
+  );
 
   const jenniferPhone = jennifer.contacts.find(
     (contact) => contact.method === ContactMethod.PHONE,
   );
-
-  if (!jenniferPhone) {
-    throw new Error("Jennifer's seeded phone contact was not created.");
-  }
-
   await prisma.consentRecord.createMany({
     data: [
       {
-        agencyId: summit.id,
+        agencyId: agency.id,
         leadId: jennifer.id,
-        contactId: jenniferPhone.id,
+        contactId: jenniferPhone?.id,
         method: ContactMethod.PHONE,
-        status: ConsentStatus.AFFIRMED,
+        status: ConsentStatus.GRANTED,
         actorType: ActorType.HUMAN,
         source: "Website consent checkbox",
-        notes: "Lead affirmatively requested a call about the submitted quote.",
+        notes: "Lead affirmatively requested a phone call about the quote.",
         capturedAt: at("2026-07-22T16:10:00.000Z"),
-        createdByUserId: user.id,
+        createdByUserId: owner.id,
       },
       {
-        agencyId: summit.id,
+        agencyId: agency.id,
         leadId: jennifer.id,
-        contactId: jenniferPhone.id,
+        contactId: jenniferPhone?.id,
         method: ContactMethod.SMS,
         status: ConsentStatus.DENIED,
         actorType: ActorType.HUMAN,
         source: "Intake follow-up",
-        notes:
-          "Lead declined text messages. Phone consent remains a separate record.",
+        notes: "Lead declined text messages.",
         capturedAt: at("2026-07-22T16:18:00.000Z"),
-        createdByUserId: user.id,
+        createdByUserId: owner.id,
       },
     ],
   });
-
-  const marcus = await prisma.lead.create({
+  await prisma.timelineEvent.create({
     data: {
-      agencyId: summit.id,
-      assignedToId: user.id,
+      agencyId: agency.id,
+      leadId: jennifer.id,
+      actorUserId: owner.id,
+      actorType: ActorType.HUMAN,
+      eventType: TimelineEventType.CONSENT_RECORDED,
+      summary: "Phone consent granted; SMS consent denied in separate records.",
+      occurredAt: at("2026-07-22T16:18:00.000Z"),
+    },
+  });
+
+  const leadSeeds = [
+    {
       firstName: "Marcus",
       lastName: "Chen",
       status: LeadStatus.NEW,
+      city: "Plano",
+      county: "Collin",
+      areaCode: "972",
       source: "Referral",
-      createdAt: at("2026-07-24T17:45:00.000Z"),
-      contacts: {
-        create: [
-          {
-            method: ContactMethod.PHONE,
-            value: "(303) 555-0184",
-            label: "Mobile",
-            isPrimary: true,
-          },
-          {
-            method: ContactMethod.EMAIL,
-            value: "marcus.chen@example.test",
-            isPrimary: false,
-          },
-        ],
-      },
+      consent: ConsentStatus.UNKNOWN,
+      assignedToId: owner.id,
+      createdAt: "2026-07-25T15:45:00.000Z",
     },
-    include: {
-      contacts: true,
-    },
-  });
-
-  await prisma.consentRecord.create({
-    data: {
-      agencyId: summit.id,
-      leadId: marcus.id,
-      contactId: marcus.contacts[0]?.id,
-      method: ContactMethod.PHONE,
-      status: ConsentStatus.UNKNOWN,
-      actorType: ActorType.SYSTEM,
-      source: "Referral import",
-      notes:
-        "Consent was not supplied by the referral source; do not infer it from contact data.",
-      capturedAt: at("2026-07-24T17:45:00.000Z"),
-    },
-  });
-
-  const priya = await prisma.lead.create({
-    data: {
-      agencyId: summit.id,
+    {
       firstName: "Priya",
       lastName: "Nair",
       status: LeadStatus.APPOINTMENT_SET,
+      city: "Austin",
+      county: "Travis",
+      areaCode: "512",
       source: "Community event",
-      lastContactedAt: at("2026-07-23T18:20:00.000Z"),
-      createdAt: at("2026-07-20T15:30:00.000Z"),
-      contacts: {
-        create: {
-          method: ContactMethod.EMAIL,
-          value: "priya.nair@example.test",
-          isPrimary: true,
-        },
-      },
-      homeIntake: {
-        create: {
-          completionState: IntakeCompletionState.PARTIAL,
-          propertyCity: "Arvada",
-          propertyState: "CO",
-          dwellingUse: "Primary residence",
-          yearBuiltUnknown: true,
-          squareFeet: 2100,
-          roofYearUnknown: true,
-          currentlyInsuredUnknown: true,
-          currentCarrierUnknown: true,
-        },
-      },
+      consent: ConsentStatus.GRANTED,
+      assignedToId: producer.id,
+      createdAt: "2026-07-23T15:30:00.000Z",
     },
-  });
-
-  await prisma.consentRecord.create({
-    data: {
-      agencyId: summit.id,
-      leadId: priya.id,
-      method: ContactMethod.EMAIL,
-      status: ConsentStatus.AFFIRMED,
-      actorType: ActorType.HUMAN,
-      source: "Event follow-up card",
-      capturedAt: at("2026-07-20T15:30:00.000Z"),
-      createdByUserId: user.id,
+    {
+      firstName: "Elena",
+      lastName: "Garza",
+      status: LeadStatus.QUOTE_READY,
+      city: "San Antonio",
+      county: "Bexar",
+      areaCode: "210",
+      source: "Home buyer workshop",
+      consent: ConsentStatus.GRANTED,
+      assignedToId: producer.id,
+      createdAt: "2026-07-20T18:00:00.000Z",
     },
-  });
-
-  const owen = await prisma.lead.create({
-    data: {
-      agencyId: redPine.id,
-      assignedToId: user.id,
-      firstName: "Owen",
-      lastName: "Brooks",
+    {
+      firstName: "Noah",
+      lastName: "Williams",
       status: LeadStatus.CONTACTED,
-      source: "Partner landing page",
-      lastContactedAt: at("2026-07-24T16:05:00.000Z"),
-      contacts: {
-        create: {
-          method: ContactMethod.PHONE,
-          value: "(970) 555-0159",
-          isPrimary: true,
+      city: "Fort Worth",
+      county: "Tarrant",
+      areaCode: "817",
+      source: "Agent referral",
+      consent: ConsentStatus.DENIED,
+      assignedToId: owner.id,
+      createdAt: "2026-07-19T14:20:00.000Z",
+    },
+    {
+      firstName: "Aisha",
+      lastName: "Robinson",
+      status: LeadStatus.NEW,
+      city: "Houston",
+      county: "Harris",
+      areaCode: "713",
+      source: "Website",
+      consent: ConsentStatus.UNKNOWN,
+      assignedToId: null,
+      createdAt: "2026-07-25T17:10:00.000Z",
+    },
+    {
+      firstName: "Mateo",
+      lastName: "Flores",
+      status: LeadStatus.QUOTE_READY,
+      city: "McAllen",
+      county: "Hidalgo",
+      areaCode: "956",
+      source: "Mortgage partner",
+      consent: ConsentStatus.GRANTED,
+      assignedToId: producer.id,
+      createdAt: "2026-07-18T16:05:00.000Z",
+    },
+    {
+      firstName: "Grace",
+      lastName: "Kim",
+      status: LeadStatus.QUALIFYING,
+      city: "Frisco",
+      county: "Collin",
+      areaCode: "469",
+      source: "Digital campaign",
+      consent: ConsentStatus.GRANTED,
+      assignedToId: owner.id,
+      createdAt: "2026-07-17T21:00:00.000Z",
+    },
+    {
+      firstName: "Daniel",
+      lastName: "Reed",
+      status: LeadStatus.DO_NOT_CONTACT,
+      city: "Waco",
+      county: "McLennan",
+      areaCode: "254",
+      source: "Purchased lead",
+      consent: ConsentStatus.GRANTED,
+      assignedToId: null,
+      createdAt: "2026-07-16T19:30:00.000Z",
+    },
+    {
+      firstName: "Sofia",
+      lastName: "Patel",
+      status: LeadStatus.CONTACTED,
+      city: "Sugar Land",
+      county: "Fort Bend",
+      areaCode: "281",
+      source: "Client referral",
+      consent: ConsentStatus.GRANTED,
+      assignedToId: producer.id,
+      createdAt: "2026-07-15T20:15:00.000Z",
+    },
+    {
+      firstName: "Ethan",
+      lastName: "Walker",
+      status: LeadStatus.NEW,
+      city: "Lubbock",
+      county: "Lubbock",
+      areaCode: "806",
+      source: "Website",
+      consent: ConsentStatus.UNKNOWN,
+      assignedToId: owner.id,
+      createdAt: "2026-07-25T19:25:00.000Z",
+    },
+  ] as const;
+
+  const createdLeads = [];
+  for (const [index, data] of leadSeeds.entries()) {
+    const phone = `(${data.areaCode}) 555-${String(2100 + index).padStart(4, "0")}`;
+    const lead = await prisma.lead.create({
+      data: {
+        agencyId: agency.id,
+        assignedToId: data.assignedToId,
+        firstName: data.firstName,
+        lastName: data.lastName,
+        status: data.status,
+        source: data.source,
+        texasCounty: data.county,
+        quoteReadyAt:
+          data.status === LeadStatus.QUOTE_READY
+            ? at("2026-07-25T18:00:00.000Z")
+            : null,
+        createdAt: at(data.createdAt),
+        contacts: {
+          create: {
+            method: ContactMethod.PHONE,
+            value: phone,
+            normalizedValue: normalize(ContactMethod.PHONE, phone),
+            label: "Mobile",
+            isPrimary: true,
+          },
+        },
+        homeIntake: {
+          create: {
+            completionState:
+              data.status === LeadStatus.QUOTE_READY
+                ? IntakeCompletionState.COMPLETE
+                : IntakeCompletionState.PARTIAL,
+            propertyCity: data.city,
+            propertyCityState: AnswerState.KNOWN,
+            propertyState: "TX",
+            texasCounty: data.county,
+            texasCountyState: AnswerState.KNOWN,
+            propertyAddressState: AnswerState.SKIPPED,
+            propertyPostalCodeState: AnswerState.NOT_ASKED,
+            dwellingUse: "Primary residence",
+            dwellingUseState: AnswerState.KNOWN,
+            yearBuiltState: AnswerState.UNKNOWN,
+            squareFeetState: AnswerState.NOT_ASKED,
+            roofYearState: AnswerState.NOT_ASKED,
+            currentlyInsuredState: AnswerState.UNKNOWN,
+            currentCarrierState: AnswerState.NOT_ASKED,
+          },
         },
       },
-    },
-  });
+      include: { contacts: true },
+    });
+    createdLeads.push(lead);
+    await prisma.consentRecord.create({
+      data: {
+        agencyId: agency.id,
+        leadId: lead.id,
+        contactId: lead.contacts[0]?.id,
+        method: ContactMethod.PHONE,
+        status: data.consent,
+        actorType: ActorType.HUMAN,
+        source: data.source,
+        notes:
+          data.consent === ConsentStatus.UNKNOWN
+            ? "Consent was not supplied; do not infer it from the phone number."
+            : `Phone consent recorded as ${data.consent.toLowerCase()}.`,
+        capturedAt: at(data.createdAt),
+        createdByUserId: owner.id,
+      },
+    });
+    await createHistory(
+      agency.id,
+      lead.id,
+      owner.id,
+      `${data.firstName} ${data.lastName} was created from ${data.source}.`,
+      at(data.createdAt),
+    );
+  }
 
-  await prisma.consentRecord.create({
-    data: {
-      agencyId: redPine.id,
-      leadId: owen.id,
-      method: ContactMethod.PHONE,
-      status: ConsentStatus.DENIED,
-      actorType: ActorType.HUMAN,
-      source: "Agent conversation",
-      notes: "Lead asked not to receive calls.",
-      capturedAt: at("2026-07-24T16:08:00.000Z"),
-      createdByUserId: user.id,
-    },
-  });
+  const priya = createdLeads[1];
+  const daniel = createdLeads[7];
+  if (priya) {
+    await prisma.task.create({
+      data: {
+        agencyId: agency.id,
+        leadId: priya.id,
+        assigneeId: producer.id,
+        type: TaskType.FOLLOW_UP,
+        title: "Prepare appointment notes",
+        dueAt: at("2026-07-27T15:00:00.000Z"),
+      },
+    });
+  }
+  if (daniel) {
+    await prisma.consentRecord.create({
+      data: {
+        agencyId: agency.id,
+        leadId: daniel.id,
+        method: ContactMethod.PHONE,
+        status: ConsentStatus.REVOKED,
+        actorType: ActorType.HUMAN,
+        source: "Original web form",
+        capturedAt: at("2026-07-17T14:00:00.000Z"),
+        createdByUserId: owner.id,
+      },
+    });
+    await prisma.timelineEvent.create({
+      data: {
+        agencyId: agency.id,
+        leadId: daniel.id,
+        actorUserId: owner.id,
+        actorType: ActorType.HUMAN,
+        eventType: TimelineEventType.CONSENT_REVOKED,
+        summary: "Phone consent revoked; earlier grant remains in history.",
+        occurredAt: at("2026-07-17T14:00:00.000Z"),
+      },
+    });
+  }
 
-  const completedCall = await prisma.call.create({
+  const sampleCall = await prisma.call.create({
     data: {
-      agencyId: summit.id,
+      agencyId: agency.id,
       leadId: jennifer.id,
-      initiatedByUserId: user.id,
-      externalCallId: "demo-call-jm-001",
+      initiatedByUserId: owner.id,
+      externalCallId: "fictional-texas-call-jm-001",
       direction: CallDirection.OUTBOUND,
       status: CallStatus.COMPLETED,
       outcome: CallOutcome.QUALIFIED,
@@ -353,8 +612,7 @@ async function main() {
       endedAt: at("2026-07-24T20:35:00.000Z"),
       durationSeconds: 406,
       crmSyncStatus: SyncStatus.NOT_REQUESTED,
-      summary:
-        "Fictional demonstration call: auto details collected and home intake started. No external call was placed.",
+      summary: "Fictional history only. No external call was placed.",
       events: {
         create: [
           {
@@ -363,18 +621,13 @@ async function main() {
             occurredAt: at("2026-07-24T20:28:00.000Z"),
           },
           {
-            type: CallEventType.ANSWERED,
-            actorType: ActorType.HUMAN,
-            occurredAt: at("2026-07-24T20:28:14.000Z"),
-          },
-          {
             type: CallEventType.AI_JOINED,
             actorType: ActorType.AI,
             occurredAt: at("2026-07-24T20:28:15.000Z"),
             metadata: {
               assistantIdentity: "Ava by FICOS",
               disclosure:
-                "AI assistant calling on behalf of Summit Shield Insurance",
+                "AI assistant calling on behalf of Lone Star Shield Insurance",
             },
           },
           {
@@ -390,108 +643,63 @@ async function main() {
             speaker: TranscriptSpeaker.ASSISTANT,
             sequence: 1,
             content:
-              "Hello, this is Ava by FICOS, an AI assistant calling on behalf of Summit Shield Insurance.",
-            startedAtMs: 0,
-            endedAtMs: 6200,
+              "Hello, this is Ava by FICOS, an AI assistant calling on behalf of Lone Star Shield Insurance.",
           },
           {
             speaker: TranscriptSpeaker.LEAD,
             sequence: 2,
             content: "Hi, yes, I submitted the quote request.",
-            startedAtMs: 6800,
-            endedAtMs: 9800,
           },
         ],
       },
     },
   });
 
-  await prisma.call.create({
+  await prisma.auditEvent.create({
     data: {
-      agencyId: summit.id,
-      leadId: priya.id,
-      initiatedByUserId: user.id,
-      externalCallId: "demo-call-pn-001",
-      direction: CallDirection.OUTBOUND,
-      status: CallStatus.COMPLETED,
-      outcome: CallOutcome.APPOINTMENT_SET,
-      actorType: ActorType.HUMAN,
-      startedAt: at("2026-07-23T18:14:00.000Z"),
-      answeredAt: at("2026-07-23T18:14:09.000Z"),
-      endedAt: at("2026-07-23T18:20:00.000Z"),
-      durationSeconds: 351,
-      crmSyncStatus: SyncStatus.NOT_REQUESTED,
-      summary:
-        "Fictional imported call record. Appointment scheduled for a home coverage review.",
+      agencyId: agency.id,
+      leadId: jennifer.id,
+      actorType: ActorType.AI,
+      eventType: AuditEventType.CALL_RECORDED,
+      entityType: "Call",
+      entityId: sampleCall.id,
+      summary: "Fictional demonstration call history recorded.",
+      metadata: { externalCallPlaced: false },
+      occurredAt: at("2026-07-24T20:35:00.000Z"),
     },
   });
 
-  await prisma.auditEvent.createMany({
-    data: [
-      {
-        agencyId: summit.id,
-        leadId: jennifer.id,
-        actorUserId: user.id,
-        actorType: ActorType.HUMAN,
-        eventType: AuditEventType.CREATED,
-        entityType: "Lead",
-        entityId: jennifer.id,
-        summary: "Jennifer Martinez was added from a website quote request.",
-        occurredAt: at("2026-07-22T16:10:00.000Z"),
-      },
-      {
-        agencyId: summit.id,
-        leadId: jennifer.id,
-        actorUserId: user.id,
-        actorType: ActorType.HUMAN,
-        eventType: AuditEventType.CONSENT_RECORDED,
-        entityType: "ConsentRecord",
-        entityId: jennifer.id,
-        summary:
-          "Phone consent affirmed; SMS consent recorded separately as denied.",
-        occurredAt: at("2026-07-22T16:18:00.000Z"),
-      },
-      {
-        agencyId: summit.id,
-        leadId: jennifer.id,
-        actorType: ActorType.AI,
-        eventType: AuditEventType.CALL_RECORDED,
-        entityType: "Call",
-        entityId: completedCall.id,
-        summary: "Fictional demonstration call history was recorded.",
-        occurredAt: at("2026-07-24T20:35:00.000Z"),
-        metadata: {
-          implementationStatus: "placeholder data only",
-          externalCallPlaced: false,
+  const otherLead = await prisma.lead.create({
+    data: {
+      agencyId: otherAgency.id,
+      assignedToId: otherAgencyOwner.id,
+      firstName: "Owen",
+      lastName: "Brooks",
+      status: LeadStatus.CONTACTED,
+      source: "Hill Country landing page",
+      texasCounty: "Hays",
+      contacts: {
+        create: {
+          method: ContactMethod.PHONE,
+          value: "(512) 555-0159",
+          normalizedValue: "5125550159",
+          isPrimary: true,
         },
       },
-      {
-        agencyId: summit.id,
-        leadId: priya.id,
-        actorUserId: user.id,
-        actorType: ActorType.HUMAN,
-        eventType: AuditEventType.STATUS_CHANGED,
-        entityType: "Lead",
-        entityId: priya.id,
-        summary: "Lead status changed from Contacted to Appointment set.",
-        occurredAt: at("2026-07-23T18:20:00.000Z"),
-      },
-      {
-        agencyId: redPine.id,
-        leadId: owen.id,
-        actorUserId: user.id,
-        actorType: ActorType.HUMAN,
-        eventType: AuditEventType.CONSENT_RECORDED,
-        entityType: "ConsentRecord",
-        entityId: owen.id,
-        summary: "Phone consent denied; no contact action should be inferred.",
-        occurredAt: at("2026-07-24T16:08:00.000Z"),
-      },
-    ],
+    },
   });
+  await createHistory(
+    otherAgency.id,
+    otherLead.id,
+    otherAgencyOwner.id,
+    "Owen Brooks was created for Hill Country Risk Partners.",
+    at("2026-07-24T16:05:00.000Z"),
+  );
+
+  await restoreImmutableTriggers();
 
   console.log(
-    `Seeded 1 user, 2 agencies, 4 leads, 5 explicit consent records, 2 calls, and 5 audit events.`,
+    "Seeded 3 users, 2 isolated Texas agencies, 12 leads, explicit consent history, intake answer states, tasks, immutable timeline events, and audit history.",
   );
 }
 
@@ -501,6 +709,7 @@ main()
   })
   .catch(async (error: unknown) => {
     console.error(error);
+    await restoreImmutableTriggers().catch(() => undefined);
     await prisma.$disconnect();
     process.exit(1);
   });

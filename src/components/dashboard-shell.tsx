@@ -55,7 +55,7 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
               <span className="text-xs font-semibold">Ava by FICOS</span>
             </div>
             <p className="text-[0.69rem] leading-5 text-emerald-100/55">
-              Voice automation is planned and not connected in Milestone 1.
+              Texas operations are active. Voice automation remains deferred.
             </p>
           </div>
           <Link

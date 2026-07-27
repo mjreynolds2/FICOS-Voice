@@ -1,28 +1,116 @@
 import "server-only";
+import { LeadStatus, Prisma, TaskStatus } from "@/generated/prisma/client";
+import type { AgencyContext } from "@/lib/auth/agency-context";
 import { prisma } from "@/lib/prisma";
 
-export const DEFAULT_AGENCY_SLUG = "summit-shield";
+const PAGE_SIZE = 8;
 
-export async function getDashboardData() {
-  const agency = await prisma.agency.findUniqueOrThrow({
-    where: { slug: DEFAULT_AGENCY_SLUG },
-  });
+export type LeadListQuery = {
+  archive?: string;
+  assignee?: string;
+  page?: string;
+  q?: string;
+  sort?: string;
+  status?: string;
+};
+
+function parsePage(value?: string): number {
+  const page = Number.parseInt(value ?? "1", 10);
+  return Number.isFinite(page) && page > 0 ? page : 1;
+}
+
+function parseStatus(value?: string): LeadStatus | undefined {
+  return value && Object.values(LeadStatus).includes(value as LeadStatus)
+    ? (value as LeadStatus)
+    : undefined;
+}
+
+function archiveWhere(value?: string): Prisma.LeadWhereInput {
+  if (value === "archived") {
+    return { archivedAt: { not: null } };
+  }
+  if (value === "all") {
+    return {};
+  }
+  return { archivedAt: null };
+}
+
+function sortOrder(value?: string): Prisma.LeadOrderByWithRelationInput[] {
+  switch (value) {
+    case "created_asc":
+      return [{ createdAt: "asc" }];
+    case "name_asc":
+      return [{ lastName: "asc" }, { firstName: "asc" }];
+    case "callback_asc":
+      return [{ nextCallbackAt: { sort: "asc", nulls: "last" } }];
+    case "updated_desc":
+      return [{ updatedAt: "desc" }];
+    default:
+      return [{ createdAt: "desc" }];
+  }
+}
+
+export async function getDashboardData(
+  context: AgencyContext,
+  query: LeadListQuery = {},
+) {
+  const page = parsePage(query.page);
+  const status = parseStatus(query.status);
+  const search = query.q?.trim();
+  const where: Prisma.LeadWhereInput = {
+    agencyId: context.agencyId,
+    ...archiveWhere(query.archive),
+    ...(status ? { status } : {}),
+    ...(query.assignee
+      ? query.assignee === "unassigned"
+        ? { assignedToId: null }
+        : { assignedToId: query.assignee }
+      : {}),
+    ...(search
+      ? {
+          OR: [
+            { firstName: { contains: search } },
+            { lastName: { contains: search } },
+            { contacts: { some: { value: { contains: search } } } },
+          ],
+        }
+      : {}),
+  };
+
+  const activeWhere = {
+    agencyId: context.agencyId,
+    archivedAt: null,
+  } satisfies Prisma.LeadWhereInput;
 
   const [
-    agencies,
+    agency,
+    members,
     leads,
+    filteredCount,
+    totalLeads,
+    newLeads,
+    quoteReady,
+    intakeStates,
+    callbackCount,
     statusCounts,
     recentActivity,
-    affirmativeConsentLeads,
+    upcomingTasks,
   ] = await Promise.all([
-    prisma.agency.findMany({
-      orderBy: { name: "asc" },
-      select: { id: true, name: true, slug: true },
+    prisma.agency.findUniqueOrThrow({
+      where: { id: context.agencyId },
+    }),
+    prisma.agencyMembership.findMany({
+      where: { agencyId: context.agencyId },
+      orderBy: { user: { name: "asc" } },
+      include: { user: true },
     }),
     prisma.lead.findMany({
-      where: { agencyId: agency.id },
-      orderBy: { createdAt: "desc" },
+      where,
+      orderBy: sortOrder(query.sort),
+      skip: (page - 1) * PAGE_SIZE,
+      take: PAGE_SIZE,
       include: {
+        assignedTo: true,
         contacts: {
           orderBy: [{ isPrimary: "desc" }, { createdAt: "asc" }],
         },
@@ -35,53 +123,103 @@ export async function getDashboardData() {
         homeIntake: {
           select: { completionState: true },
         },
-        calls: {
-          orderBy: { createdAt: "desc" },
+        tasks: {
+          where: { status: TaskStatus.OPEN },
+          orderBy: { dueAt: "asc" },
           take: 1,
-          select: { outcome: true, createdAt: true },
         },
+      },
+    }),
+    prisma.lead.count({ where }),
+    prisma.lead.count({ where: activeWhere }),
+    prisma.lead.count({
+      where: { ...activeWhere, status: LeadStatus.NEW },
+    }),
+    prisma.lead.count({
+      where: { ...activeWhere, status: LeadStatus.QUOTE_READY },
+    }),
+    prisma.lead.findMany({
+      where: activeWhere,
+      select: {
+        autoIntake: { select: { completionState: true } },
+        homeIntake: { select: { completionState: true } },
+      },
+    }),
+    prisma.task.count({
+      where: {
+        agencyId: context.agencyId,
+        status: TaskStatus.OPEN,
+        type: "CALLBACK",
       },
     }),
     prisma.lead.groupBy({
       by: ["status"],
-      where: { agencyId: agency.id },
+      where: activeWhere,
       _count: { _all: true },
     }),
-    prisma.auditEvent.findMany({
-      where: { agencyId: agency.id },
+    prisma.timelineEvent.findMany({
+      where: { agencyId: context.agencyId },
       orderBy: { occurredAt: "desc" },
+      take: 8,
+      include: {
+        lead: {
+          select: { id: true, firstName: true, lastName: true },
+        },
+        actorUser: { select: { name: true } },
+      },
+    }),
+    prisma.task.findMany({
+      where: {
+        agencyId: context.agencyId,
+        status: TaskStatus.OPEN,
+      },
+      orderBy: { dueAt: "asc" },
       take: 6,
       include: {
         lead: {
           select: { id: true, firstName: true, lastName: true },
         },
+        assignee: { select: { name: true } },
       },
-    }),
-    prisma.consentRecord.findMany({
-      where: {
-        agencyId: agency.id,
-        status: "AFFIRMED",
-      },
-      distinct: ["leadId"],
-      select: { leadId: true },
     }),
   ]);
 
+  const incompleteIntake = intakeStates.filter(
+    (lead) =>
+      !lead.autoIntake ||
+      lead.autoIntake.completionState !== "COMPLETE" ||
+      !lead.homeIntake ||
+      lead.homeIntake.completionState !== "COMPLETE",
+  ).length;
+
   return {
     agency,
-    agencies,
+    members,
     leads,
     statusCounts,
     recentActivity,
-    affirmativeConsentCount: affirmativeConsentLeads.length,
+    upcomingTasks,
+    metrics: {
+      totalLeads,
+      newLeads,
+      callbackCount,
+      incompleteIntake,
+      quoteReady,
+    },
+    pagination: {
+      page,
+      pageCount: Math.max(1, Math.ceil(filteredCount / PAGE_SIZE)),
+      filteredCount,
+      pageSize: PAGE_SIZE,
+    },
   };
 }
 
-export async function getLeadDetail(leadId: string) {
+export async function getLeadDetail(context: AgencyContext, leadId: string) {
   return prisma.lead.findFirst({
     where: {
       id: leadId,
-      agency: { slug: DEFAULT_AGENCY_SLUG },
+      agencyId: context.agencyId,
     },
     include: {
       agency: true,
@@ -91,7 +229,7 @@ export async function getLeadDetail(leadId: string) {
       },
       consentRecords: {
         orderBy: { capturedAt: "desc" },
-        include: { contact: true },
+        include: { contact: true, createdByUser: true },
       },
       autoIntake: {
         include: {
@@ -107,10 +245,26 @@ export async function getLeadDetail(leadId: string) {
           transcriptEntries: { orderBy: { sequence: "asc" } },
         },
       },
+      timelineEvents: {
+        orderBy: { occurredAt: "desc" },
+        include: { actorUser: true },
+      },
       auditEvents: {
         orderBy: { occurredAt: "desc" },
         include: { actorUser: true },
       },
+      tasks: {
+        orderBy: { dueAt: "asc" },
+        include: { assignee: true },
+      },
     },
+  });
+}
+
+export async function getAgencyMembers(context: AgencyContext) {
+  return prisma.agencyMembership.findMany({
+    where: { agencyId: context.agencyId },
+    orderBy: { user: { name: "asc" } },
+    include: { user: true },
   });
 }
