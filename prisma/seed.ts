@@ -13,6 +13,9 @@ import {
   ContactMethod,
   IntakeCompletionState,
   LeadStatus,
+  LeadProductType,
+  PromptAssetCategory,
+  PromptAssetStatus,
   PrismaClient,
   SyncStatus,
   TaskStatus,
@@ -35,6 +38,12 @@ const at = (value: string) => new Date(value);
 
 async function dropImmutableTriggers() {
   await prisma.$executeRawUnsafe(
+    'DROP TRIGGER IF EXISTS "DecisionPlan_prevent_update"',
+  );
+  await prisma.$executeRawUnsafe(
+    'DROP TRIGGER IF EXISTS "DecisionPlan_prevent_delete"',
+  );
+  await prisma.$executeRawUnsafe(
     'DROP TRIGGER IF EXISTS "TimelineEvent_prevent_update"',
   );
   await prisma.$executeRawUnsafe(
@@ -49,6 +58,20 @@ async function dropImmutableTriggers() {
 }
 
 async function restoreImmutableTriggers() {
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "DecisionPlan_prevent_update"
+    BEFORE UPDATE ON "DecisionPlan"
+    BEGIN
+      SELECT RAISE(ABORT, 'Decision plans are immutable');
+    END
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "DecisionPlan_prevent_delete"
+    BEFORE DELETE ON "DecisionPlan"
+    BEGIN
+      SELECT RAISE(ABORT, 'Decision plans are immutable');
+    END
+  `);
   await prisma.$executeRawUnsafe(`
     CREATE TRIGGER IF NOT EXISTS "TimelineEvent_prevent_update"
     BEFORE UPDATE ON "TimelineEvent"
@@ -86,6 +109,8 @@ async function clearDatabase() {
     prisma.callEvent.deleteMany(),
     prisma.call.deleteMany(),
     prisma.task.deleteMany(),
+    prisma.plannedAgencyZoomCommand.deleteMany(),
+    prisma.decisionPlan.deleteMany(),
     prisma.timelineEvent.deleteMany(),
     prisma.consentRecord.deleteMany(),
     prisma.driver.deleteMany(),
@@ -94,8 +119,10 @@ async function clearDatabase() {
     prisma.homeIntake.deleteMany(),
     prisma.auditEvent.deleteMany(),
     prisma.idempotencyRecord.deleteMany(),
+    prisma.agencyZoomLeadProfile.deleteMany(),
     prisma.leadContact.deleteMany(),
     prisma.lead.deleteMany(),
+    prisma.promptAsset.deleteMany(),
     prisma.agencyMembership.deleteMany(),
     prisma.agency.deleteMany(),
     prisma.user.deleteMany(),
@@ -195,10 +222,108 @@ async function main() {
     },
   });
 
+  const promptAssets = [
+    {
+      stableKey: "greeting.tx.dev",
+      name: "Texas development greeting",
+      category: PromptAssetCategory.GREETING,
+      productType: null,
+      content:
+        "Internal development content: identify Ava by FICOS as an AI assistant acting on behalf of the named Texas agency.",
+    },
+    {
+      stableKey: "product-identification.tx.dev",
+      name: "Product identification",
+      category: PromptAssetCategory.PRODUCT_IDENTIFICATION,
+      productType: null,
+      content:
+        "Internal development content: ask whether the request is for auto, home, or both without guessing.",
+    },
+    {
+      stableKey: "consent-confirmation.tx.dev",
+      name: "Consent confirmation",
+      category: PromptAssetCategory.CONSENT_CONFIRMATION,
+      productType: null,
+      content:
+        "Internal development content: request explicit method-specific contact permission and record the answer append-only.",
+    },
+    {
+      stableKey: "auto-intake.tx.dev",
+      name: "Texas auto intake",
+      category: PromptAssetCategory.AUTO_INTAKE,
+      productType: LeadProductType.AUTO,
+      content:
+        "Internal development content: collect only unresolved Texas auto intake questions in decision-plan order.",
+    },
+    {
+      stableKey: "home-intake.tx.dev",
+      name: "Texas home intake",
+      category: PromptAssetCategory.HOME_INTAKE,
+      productType: LeadProductType.HOME,
+      content:
+        "Internal development content: collect only unresolved Texas property intake questions in decision-plan order.",
+    },
+    {
+      stableKey: "bundle-discussion.tx.dev",
+      name: "Bundle discussion",
+      category: PromptAssetCategory.BUNDLE_DISCUSSION,
+      productType: LeadProductType.AUTO_HOME,
+      content:
+        "Internal development content: offer licensed-agency review of auto and home together without pricing or eligibility promises.",
+    },
+    {
+      stableKey: "objection-handling.tx.dev",
+      name: "Objection handling",
+      category: PromptAssetCategory.OBJECTION_HANDLING,
+      productType: null,
+      content:
+        "Internal development content: acknowledge the concern and offer a callback or licensed-staff review; do not pressure the lead.",
+    },
+    {
+      stableKey: "callback.tx.dev",
+      name: "Callback planning",
+      category: PromptAssetCategory.CALLBACK,
+      productType: null,
+      content:
+        "Internal development content: confirm the requested Texas local callback time and assigned agency follow-up.",
+    },
+    {
+      stableKey: "transfer-summary.tx.dev",
+      name: "Transfer summary",
+      category: PromptAssetCategory.TRANSFER_SUMMARY,
+      productType: null,
+      content:
+        "Internal development content: summarize known facts, unresolved answers, consent, and recommended next action for licensed staff.",
+    },
+    {
+      stableKey: "call-closing.tx.dev",
+      name: "Call closing",
+      category: PromptAssetCategory.CALL_CLOSING,
+      productType: null,
+      content:
+        "Internal development content: restate the next step without claiming that a quote, transfer, or CRM update occurred.",
+    },
+  ];
+  await prisma.promptAsset.createMany({
+    data: promptAssets.map((asset) => ({
+      agencyId: agency.id,
+      stableKey: asset.stableKey,
+      name: asset.name,
+      version: 1,
+      status: PromptAssetStatus.ACTIVE,
+      category: asset.category,
+      content: asset.content,
+      productType: asset.productType,
+      texasOnly: true,
+      activatedAt: at("2026-07-26T18:00:00.000Z"),
+    })),
+  });
+
   const jennifer = await prisma.lead.create({
     data: {
       agencyId: agency.id,
       assignedToId: producer.id,
+      explicitProductType: LeadProductType.AUTO_HOME,
       firstName: "Jennifer",
       lastName: "Martinez",
       status: LeadStatus.QUALIFYING,
@@ -237,6 +362,12 @@ async function main() {
           policyExpirationState: AnswerState.UNKNOWN,
           desiredEffectiveDate: at("2026-08-15T00:00:00.000Z"),
           desiredEffectiveState: AnswerState.KNOWN,
+          garagingAddressLine1: "1842 Cedar Ridge Drive",
+          garagingAddressState: AnswerState.KNOWN,
+          garagingCity: "Dallas",
+          garagingCityState: AnswerState.KNOWN,
+          garagingPostalCode: "75201",
+          garagingPostalCodeState: AnswerState.KNOWN,
           coverageNotes: "Comparable limits and roadside assistance requested.",
           drivers: {
             create: {
@@ -288,6 +419,12 @@ async function main() {
           currentlyInsuredState: AnswerState.KNOWN,
           currentCarrier: "Texas Frontier Mutual",
           currentCarrierState: AnswerState.KNOWN,
+          ownership: "Financed",
+          ownershipState: AnswerState.KNOWN,
+          constructionType: "Brick veneer",
+          constructionTypeState: AnswerState.KNOWN,
+          desiredEffectiveDate: at("2026-08-15T00:00:00.000Z"),
+          desiredEffectiveState: AnswerState.KNOWN,
           coverageNotes: "Detached two-car garage; roof details still needed.",
         },
       },
@@ -299,6 +436,35 @@ async function main() {
           status: TaskStatus.OPEN,
           title: "Confirm roof age and policy expiration",
           dueAt: at("2026-07-28T19:30:00.000Z"),
+        },
+      },
+      agencyZoomProfile: {
+        create: {
+          agencyZoomLeadId: "AZ-TX-10001",
+          source: "Texas website quote request",
+          vendorName: "Fictional Lone Star Web",
+          pipeline: "Personal Lines Bundle",
+          stage: "Intake",
+          externalStatus: "Active",
+          externalAssignee: "Casey Nguyen",
+          tags: ["texas", "auto", "home", "bundle"],
+          customFields: {
+            requestedProducts: ["Auto", "Home"],
+            county: "Dallas",
+          },
+          importedFieldMappings: {
+            product: "requestedProducts",
+            county: "county",
+          },
+          importedFilename: "lone-star-bundle-leads-july.csv",
+          importedAt: at("2026-07-22T16:09:00.000Z"),
+          rawExternalProductType: "Auto and Home",
+          originalImportMetadata: {
+            batch: "TX-JUL-22",
+            sourceSystem: "AgencyZoom export placeholder",
+          },
+          lastSynchronizedAt: at("2026-07-25T18:00:00.000Z"),
+          externalRecordVersion: "az-v17",
         },
       },
     },
@@ -365,6 +531,7 @@ async function main() {
       county: "Collin",
       areaCode: "972",
       source: "Referral",
+      productType: LeadProductType.UNKNOWN,
       consent: ConsentStatus.UNKNOWN,
       assignedToId: owner.id,
       createdAt: "2026-07-25T15:45:00.000Z",
@@ -372,11 +539,12 @@ async function main() {
     {
       firstName: "Priya",
       lastName: "Nair",
-      status: LeadStatus.APPOINTMENT_SET,
+      status: LeadStatus.QUOTE_READY,
       city: "Austin",
       county: "Travis",
       areaCode: "512",
       source: "Community event",
+      productType: LeadProductType.AUTO,
       consent: ConsentStatus.GRANTED,
       assignedToId: producer.id,
       createdAt: "2026-07-23T15:30:00.000Z",
@@ -389,6 +557,7 @@ async function main() {
       county: "Bexar",
       areaCode: "210",
       source: "Home buyer workshop",
+      productType: LeadProductType.HOME,
       consent: ConsentStatus.GRANTED,
       assignedToId: producer.id,
       createdAt: "2026-07-20T18:00:00.000Z",
@@ -401,6 +570,7 @@ async function main() {
       county: "Tarrant",
       areaCode: "817",
       source: "Agent referral",
+      productType: LeadProductType.HOME,
       consent: ConsentStatus.DENIED,
       assignedToId: owner.id,
       createdAt: "2026-07-19T14:20:00.000Z",
@@ -413,6 +583,7 @@ async function main() {
       county: "Harris",
       areaCode: "713",
       source: "Website",
+      productType: LeadProductType.UNKNOWN,
       consent: ConsentStatus.UNKNOWN,
       assignedToId: null,
       createdAt: "2026-07-25T17:10:00.000Z",
@@ -425,6 +596,7 @@ async function main() {
       county: "Hidalgo",
       areaCode: "956",
       source: "Mortgage partner",
+      productType: LeadProductType.HOME,
       consent: ConsentStatus.GRANTED,
       assignedToId: producer.id,
       createdAt: "2026-07-18T16:05:00.000Z",
@@ -437,6 +609,7 @@ async function main() {
       county: "Collin",
       areaCode: "469",
       source: "Digital campaign",
+      productType: LeadProductType.AUTO,
       consent: ConsentStatus.GRANTED,
       assignedToId: owner.id,
       createdAt: "2026-07-17T21:00:00.000Z",
@@ -449,6 +622,7 @@ async function main() {
       county: "McLennan",
       areaCode: "254",
       source: "Purchased lead",
+      productType: LeadProductType.AUTO,
       consent: ConsentStatus.GRANTED,
       assignedToId: null,
       createdAt: "2026-07-16T19:30:00.000Z",
@@ -461,6 +635,7 @@ async function main() {
       county: "Fort Bend",
       areaCode: "281",
       source: "Client referral",
+      productType: LeadProductType.AUTO_HOME,
       consent: ConsentStatus.GRANTED,
       assignedToId: producer.id,
       createdAt: "2026-07-15T20:15:00.000Z",
@@ -473,6 +648,7 @@ async function main() {
       county: "Lubbock",
       areaCode: "806",
       source: "Website",
+      productType: LeadProductType.UNKNOWN,
       consent: ConsentStatus.UNKNOWN,
       assignedToId: owner.id,
       createdAt: "2026-07-25T19:25:00.000Z",
@@ -486,6 +662,7 @@ async function main() {
       data: {
         agencyId: agency.id,
         assignedToId: data.assignedToId,
+        explicitProductType: data.productType,
         firstName: data.firstName,
         lastName: data.lastName,
         status: data.status,
@@ -505,28 +682,207 @@ async function main() {
             isPrimary: true,
           },
         },
-        homeIntake: {
-          create: {
-            completionState:
-              data.status === LeadStatus.QUOTE_READY
-                ? IntakeCompletionState.COMPLETE
-                : IntakeCompletionState.PARTIAL,
-            propertyCity: data.city,
-            propertyCityState: AnswerState.KNOWN,
-            propertyState: "TX",
-            texasCounty: data.county,
-            texasCountyState: AnswerState.KNOWN,
-            propertyAddressState: AnswerState.SKIPPED,
-            propertyPostalCodeState: AnswerState.NOT_ASKED,
-            dwellingUse: "Primary residence",
-            dwellingUseState: AnswerState.KNOWN,
-            yearBuiltState: AnswerState.UNKNOWN,
-            squareFeetState: AnswerState.NOT_ASKED,
-            roofYearState: AnswerState.NOT_ASKED,
-            currentlyInsuredState: AnswerState.UNKNOWN,
-            currentCarrierState: AnswerState.NOT_ASKED,
-          },
-        },
+        autoIntake:
+          data.productType === LeadProductType.AUTO ||
+          data.productType === LeadProductType.AUTO_HOME
+            ? {
+                create: {
+                  completionState:
+                    data.status === LeadStatus.QUOTE_READY
+                      ? IntakeCompletionState.COMPLETE
+                      : IntakeCompletionState.PARTIAL,
+                  currentlyInsuredState: AnswerState.UNKNOWN,
+                  currentCarrierState: AnswerState.NOT_ASKED,
+                  policyExpirationState: AnswerState.NOT_ASKED,
+                  desiredEffectiveState:
+                    data.status === LeadStatus.QUOTE_READY
+                      ? AnswerState.KNOWN
+                      : AnswerState.NOT_ASKED,
+                  desiredEffectiveDate:
+                    data.status === LeadStatus.QUOTE_READY
+                      ? at("2026-08-20T00:00:00.000Z")
+                      : null,
+                  garagingAddressState: AnswerState.NOT_ASKED,
+                  garagingCity: data.city,
+                  garagingCityState: AnswerState.KNOWN,
+                  garagingPostalCodeState: AnswerState.NOT_ASKED,
+                  drivers: {
+                    create: {
+                      firstName: data.firstName,
+                      lastName: data.lastName,
+                      dateOfBirthState: AnswerState.NOT_ASKED,
+                      licenseState: "TX",
+                      licenseStateState: AnswerState.KNOWN,
+                      licenseNumberState: AnswerState.NOT_ASKED,
+                      isPrimary: true,
+                    },
+                  },
+                  vehicles: {
+                    create: {
+                      year:
+                        data.status === LeadStatus.QUOTE_READY ? 2024 : null,
+                      yearState:
+                        data.status === LeadStatus.QUOTE_READY
+                          ? AnswerState.KNOWN
+                          : AnswerState.NOT_ASKED,
+                      make:
+                        data.status === LeadStatus.QUOTE_READY ? "Ford" : null,
+                      makeState:
+                        data.status === LeadStatus.QUOTE_READY
+                          ? AnswerState.KNOWN
+                          : AnswerState.NOT_ASKED,
+                      model:
+                        data.status === LeadStatus.QUOTE_READY
+                          ? "Explorer"
+                          : null,
+                      modelState:
+                        data.status === LeadStatus.QUOTE_READY
+                          ? AnswerState.KNOWN
+                          : AnswerState.NOT_ASKED,
+                      vinState: AnswerState.NOT_ASKED,
+                      ownership:
+                        data.status === LeadStatus.QUOTE_READY
+                          ? "Financed"
+                          : null,
+                    },
+                  },
+                },
+              }
+            : undefined,
+        homeIntake:
+          data.productType === LeadProductType.HOME ||
+          data.productType === LeadProductType.AUTO_HOME
+            ? {
+                create: {
+                  completionState:
+                    data.status === LeadStatus.QUOTE_READY
+                      ? IntakeCompletionState.COMPLETE
+                      : IntakeCompletionState.PARTIAL,
+                  propertyAddressLine1:
+                    data.status === LeadStatus.QUOTE_READY
+                      ? `${310 + index} Bluebonnet Lane`
+                      : null,
+                  propertyAddressState:
+                    data.status === LeadStatus.QUOTE_READY
+                      ? AnswerState.KNOWN
+                      : AnswerState.SKIPPED,
+                  propertyCity: data.city,
+                  propertyCityState: AnswerState.KNOWN,
+                  propertyState: "TX",
+                  propertyPostalCode:
+                    data.status === LeadStatus.QUOTE_READY ? "78205" : null,
+                  propertyPostalCodeState:
+                    data.status === LeadStatus.QUOTE_READY
+                      ? AnswerState.KNOWN
+                      : AnswerState.NOT_ASKED,
+                  texasCounty: data.county,
+                  texasCountyState: AnswerState.KNOWN,
+                  dwellingUse: "Primary residence",
+                  dwellingUseState: AnswerState.KNOWN,
+                  ownership:
+                    data.status === LeadStatus.QUOTE_READY ? "Owned" : null,
+                  ownershipState:
+                    data.status === LeadStatus.QUOTE_READY
+                      ? AnswerState.KNOWN
+                      : AnswerState.NOT_ASKED,
+                  constructionType:
+                    data.status === LeadStatus.QUOTE_READY
+                      ? "Brick veneer"
+                      : null,
+                  constructionTypeState:
+                    data.status === LeadStatus.QUOTE_READY
+                      ? AnswerState.KNOWN
+                      : AnswerState.NOT_ASKED,
+                  yearBuilt:
+                    data.status === LeadStatus.QUOTE_READY ? 2008 : null,
+                  yearBuiltState:
+                    data.status === LeadStatus.QUOTE_READY
+                      ? AnswerState.KNOWN
+                      : AnswerState.UNKNOWN,
+                  squareFeet:
+                    data.status === LeadStatus.QUOTE_READY ? 2100 : null,
+                  squareFeetState:
+                    data.status === LeadStatus.QUOTE_READY
+                      ? AnswerState.KNOWN
+                      : AnswerState.NOT_ASKED,
+                  roofYear:
+                    data.status === LeadStatus.QUOTE_READY ? 2021 : null,
+                  roofYearState:
+                    data.status === LeadStatus.QUOTE_READY
+                      ? AnswerState.KNOWN
+                      : AnswerState.NOT_ASKED,
+                  currentlyInsured:
+                    data.status === LeadStatus.QUOTE_READY ? true : null,
+                  currentlyInsuredState:
+                    data.status === LeadStatus.QUOTE_READY
+                      ? AnswerState.KNOWN
+                      : AnswerState.UNKNOWN,
+                  currentCarrier:
+                    data.status === LeadStatus.QUOTE_READY
+                      ? "Fictional Texas Mutual"
+                      : null,
+                  currentCarrierState:
+                    data.status === LeadStatus.QUOTE_READY
+                      ? AnswerState.KNOWN
+                      : AnswerState.NOT_ASKED,
+                  desiredEffectiveDate:
+                    data.status === LeadStatus.QUOTE_READY
+                      ? at("2026-08-20T00:00:00.000Z")
+                      : null,
+                  desiredEffectiveState:
+                    data.status === LeadStatus.QUOTE_READY
+                      ? AnswerState.KNOWN
+                      : AnswerState.NOT_ASKED,
+                },
+              }
+            : undefined,
+        agencyZoomProfile:
+          index === 0
+            ? undefined
+            : {
+                create: {
+                  agencyZoomLeadId: `AZ-TX-${11000 + index}`,
+                  source: data.source,
+                  vendorName: `Fictional ${data.source} source`,
+                  pipeline:
+                    data.productType === LeadProductType.AUTO
+                      ? "Texas Auto"
+                      : data.productType === LeadProductType.HOME
+                        ? "Texas Home"
+                        : data.productType === LeadProductType.AUTO_HOME
+                          ? "Personal Lines Bundle"
+                          : "Unclassified",
+                  stage:
+                    data.status === LeadStatus.QUOTE_READY
+                      ? "Quote Ready"
+                      : "New Intake",
+                  externalStatus: data.status,
+                  tags:
+                    index === 9
+                      ? ["new-import"]
+                      : [
+                          data.productType.toLowerCase().replace("_", "-"),
+                          "texas",
+                        ],
+                  importedFilename:
+                    index === 9
+                      ? "auto-leads-july.csv"
+                      : `texas-leads-${index + 1}.csv`,
+                  importedAt: at(data.createdAt),
+                  rawExternalProductType:
+                    index === 6
+                      ? "Home"
+                      : data.productType === LeadProductType.UNKNOWN
+                        ? null
+                        : data.productType.replace("_", " and "),
+                  originalImportMetadata: {
+                    batch: `TX-SEED-${index + 1}`,
+                    fictional: true,
+                  },
+                  lastSynchronizedAt: at("2026-07-25T18:00:00.000Z"),
+                  externalRecordVersion: `seed-v${index + 1}`,
+                },
+              },
       },
       include: { contacts: true },
     });
@@ -699,7 +1055,7 @@ async function main() {
   await restoreImmutableTriggers();
 
   console.log(
-    "Seeded 3 users, 2 isolated Texas agencies, 12 leads, explicit consent history, intake answer states, tasks, immutable timeline events, and audit history.",
+    "Seeded 3 users, 2 isolated Texas agencies, 12 classified and unclassified leads, AgencyZoom planning metadata, 10 versioned prompt assets, explicit consent history, Texas intake answer states, tasks, immutable timeline events, and audit history.",
   );
 }
 

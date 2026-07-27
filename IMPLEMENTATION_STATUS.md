@@ -1,70 +1,91 @@
 # Implementation status
 
-Recorded for FICOS Voice Milestone 2: Texas Business Operations.
+Recorded for FICOS Voice Milestone 3: Texas Decision Engine and AgencyZoom
+Planning Layer.
 
 ## Completed
 
-- [x] Texas-only terminology, timezone, property, county, and license rules
-- [x] Development actor mapped to agency membership
-- [x] Agency-scoped read authorization
-- [x] Transaction-level command authorization
-- [x] Create, edit, assign, reassign, archive, and restore leads
-- [x] Search, status/assignment/archive filters, sorting, and pagination
-- [x] Practical duplicate prevention using names and normalized contacts
-- [x] Append-only granted, denied, revoked, and unknown consent records
-- [x] Editable contacts, drivers, vehicles, and Texas home intake
-- [x] Known, unknown, skipped, and not-asked answer states
-- [x] Callback scheduling and upcoming task dashboard
-- [x] New, callback, incomplete-intake, and quote-ready metrics
-- [x] Immutable timeline and audit records for every business command
-- [x] Optimistic version checks for profile edits
-- [x] Integration coverage for commands, authorization, audit, and timeline
-- [x] Migration `20260727000419_texas_business_operations`
-- [x] Realistic fictional Texas seed data
+- [x] Central Texas rules registry: `TX-RULES-2026.07.1`
+- [x] Deterministic engine: `TX-DECISION-2026.07.1`
+- [x] Multi-signal Auto, Home, Auto and Home, Unknown, and Conflicting
+      classification
+- [x] Classification confidence, supporting/conflicting evidence, reason, and
+      confirmation flag
+- [x] Transparent readiness score and disclosed scoring breakdown
+- [x] Append-only effective-consent evaluation with no inference from contact
+      details
+- [x] Product-specific missing information and ordered question plan
+- [x] Structured call flow, product/bundle recommendation, and next action
+- [x] AgencyZoom source/import metadata foundation
+- [x] Ten supported future AgencyZoom command types with lifecycle, approval,
+      missing-input, timing, and idempotency metadata
+- [x] Ten active version-1 Texas-only internal development prompt assets
+- [x] Immutable, versioned decision-plan persistence and stale-plan detection
+- [x] Transactional command-layer generation with audit/timeline records
+- [x] Agency-scoped plan generation and viewing
+- [x] Lead-detail generation button, plan summary, evidence, questions, flow,
+      commands, stale warning, and history
+- [x] Auto garaging and home ownership/construction/effective-date fields
+- [x] Deterministic unit and integration coverage
 
 ## Verification results
 
-| Check                       | Result                                                                   |
-| --------------------------- | ------------------------------------------------------------------------ |
-| Prisma Client generation    | Passed — Prisma Client 7.9.0 generated                                   |
-| Migration status            | Passed — 2 migrations found; database schema is up to date               |
-| Database seed               | Passed — 3 users, 2 agencies, and 12 fictional Texas leads seeded        |
-| Tests                       | Passed — 4 files and 11 tests                                            |
-| Type checking               | Passed — `tsc --noEmit`                                                  |
-| Linting                     | Passed — ESLint with zero warnings                                       |
-| Formatting                  | Passed — all matched files use Prettier style                            |
-| Production build            | Passed — optimized Next.js 16.2.11 build                                 |
-| Production start            | Passed — `next start` became ready and served `/sign-in` with HTTP 200   |
-| Key workflow runtime checks | Passed — access gate, protected routes, operations pages, and agency 404 |
+| Check                               | Result                                                                     |
+| ----------------------------------- | -------------------------------------------------------------------------- |
+| Prisma Client generation            | Passed — Prisma Client 7.9.0 generated                                     |
+| Migration status                    | Passed — 4 migrations found; database schema is up to date                 |
+| Database seed                       | Passed — 3 users, 2 agencies, 12 leads, 10 prompt assets, and AZ metadata  |
+| Unit and integration tests          | Passed — 6 files and 37 tests                                              |
+| Type checking                       | Passed — `tsc --noEmit`                                                    |
+| Linting                             | Passed — ESLint with zero warnings                                         |
+| Formatting                          | Passed — all matched files use Prettier style                              |
+| Production build                    | Passed — optimized Next.js 16.2.11 build                                   |
+| Application start and route checks  | Passed — dev and production servers started; `/sign-in` returned HTTP 200  |
+| Four representative decision plans  | Passed — Auto, Home, Auto and Home, and Unknown generated                  |
+| Cross-agency access denial          | Passed — command denied and protected other-agency lead route returned 404 |
+| External-integration absence review | Passed — no network client, provider SDK, or external provider URL found   |
 
-Runtime checks used the local development server and authenticated HTTP
-requests. The unauthenticated dashboard redirected to sign-in, the authenticated
-dashboard and create/edit/detail routes returned HTTP 200, and a lead belonging
-to the other seeded agency returned HTTP 404. Command integration tests exercised
-the write workflows because an interactive browser backend was unavailable.
+Runtime verification recorded these deterministic plans:
 
-## Deferred
+- Priya Nair — Auto, readiness 80/100
+- Elena Garza — Home, readiness 100/100
+- Jennifer Martinez — Auto and Home, readiness 80/100
+- Marcus Chen — Unknown, readiness 40/100
 
-- Twilio
-- OpenAI Realtime
-- voice and AI calling
-- AgencyZoom and CRM synchronization
-- WebRTC
-- production authentication
-- payment systems
-- deployment infrastructure
+The unauthenticated dashboard returned a 307 sign-in redirect. After development
+authentication, the dashboard and all four representative lead-plan routes
+returned HTTP 200. The seeded lead belonging to the other agency returned HTTP 404. The production server became ready and served the sign-in route.
+
+## Migrations
+
+- `20260727003919_texas_decision_engine`
+- `20260727004100_decision_plan_immutability`
+
+## Explicitly deferred
+
+- AgencyZoom authentication, API calls, webhooks, polling, and synchronization
+- planned-command approval/cancellation UI and execution
+- Twilio, OpenAI API, OpenAI Realtime, and WebRTC
+- outbound/inbound calling, voice conversations, and AI-generated dialogue
+- carrier quoting, underwriting, coverage decisions, and policy binding
+- production authentication, payments, and deployment infrastructure
 
 ## Known limitations
 
 - Development authentication remains intentionally unsuitable for production.
 - SQLite remains the local development database.
-- Legacy Milestone 1 boolean unknown flags remain in the schema for migration
-  compatibility; Milestone 2 operations use explicit answer-state fields.
-- Duplicate prevention is deliberately practical rather than probabilistic:
-  matching active names or normalized phone/email values are blocked.
-- Task completion and task cancellation controls are not yet exposed; archiving
-  a lead automatically cancels its open tasks.
-- Provider credentials, retries, compliance policy, and observability remain
-  undefined because integrations are deferred.
-- Current upstream npm advisories from Milestone 1 remain subject to re-review
-  before any production deployment.
+- Texas rules are versioned code configuration; no administrative rules editor
+  exists.
+- Prompt assets are seeded internal development content; no prompt editor or AI
+  execution exists.
+- AgencyZoom lifecycle states beyond `RECOMMENDED` are modeled but not mutable in
+  the user interface.
+- AgencyZoom field mappings are representative assumptions pending a verified
+  sandbox payload and API contract.
+- Readiness thresholds are internal FICOS policy, not legal, carrier,
+  underwriting, pricing, or coverage determinations.
+- Plan staleness uses the lead concurrency version; future integrations should
+  also consider external-record versions during synchronization.
+- Legacy Milestone 1 boolean unknown flags remain for migration compatibility;
+  current operations and plans use explicit answer states.
+- Current upstream npm advisories remain subject to review before production.

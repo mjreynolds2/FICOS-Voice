@@ -18,6 +18,7 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ConsentBadge, StatusBadge } from "@/components/status-badge";
 import { LeadOperations } from "@/components/lead-operations";
+import { LeadDecisionPanel } from "@/components/lead-decision-panel";
 import { requireAgencyContext } from "@/lib/auth/agency-context";
 import { getAgencyMembers, getLeadDetail } from "@/lib/data/dashboard";
 import { formatDate, initials, titleCaseEnum } from "@/lib/presentation";
@@ -309,6 +310,8 @@ export default async function LeadDetailPage({
               </div>
             </SummaryCard>
           </section>
+
+          <LeadDecisionPanel lead={lead} />
 
           <LeadOperations lead={lead} members={members} />
         </div>

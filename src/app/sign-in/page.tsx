@@ -46,7 +46,7 @@ export default async function SignInPage({ searchParams }: SignInPageProps) {
               </div>
             </div>
             <span className="rounded-full border border-white/15 bg-white/10 px-3 py-1 text-[0.67rem] font-bold tracking-[0.1em] uppercase">
-              Milestone 2
+              Milestone 3
             </span>
           </div>
 

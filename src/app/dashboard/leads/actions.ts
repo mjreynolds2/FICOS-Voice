@@ -6,6 +6,7 @@ import {
   AnswerState,
   ConsentStatus,
   ContactMethod,
+  LeadProductType,
   LeadStatus,
 } from "@/generated/prisma/client";
 import { requireAgencyContext } from "@/lib/auth/agency-context";
@@ -17,12 +18,14 @@ import {
   recordConsent,
   restoreLead,
   scheduleCallback,
+  updateAutoIntake,
   updateHomeIntake,
   updateLead,
   upsertContact,
   upsertDriver,
   upsertVehicle,
 } from "@/lib/commands/lead-service";
+import { generateAndSaveDecisionPlan } from "@/lib/commands/decision-plan-service";
 import {
   AuthorizationError,
   ConflictError,
@@ -108,6 +111,10 @@ export async function createLeadAction(formData: FormData) {
       texasCounty: optionalText(formData, "texasCounty"),
       notes: optionalText(formData, "notes"),
       assignedToId: optionalText(formData, "assignedToId"),
+      explicitProductType: text(
+        formData,
+        "explicitProductType",
+      ) as LeadProductType,
     });
     revalidatePath("/dashboard");
     createdLeadId = lead.id;
@@ -139,6 +146,10 @@ export async function updateLeadAction(formData: FormData) {
       source: optionalText(formData, "source"),
       texasCounty: optionalText(formData, "texasCounty"),
       notes: optionalText(formData, "notes"),
+      explicitProductType: text(
+        formData,
+        "explicitProductType",
+      ) as LeadProductType,
     });
     revalidatePath("/dashboard");
     revalidatePath(`/dashboard/leads/${leadId}`);
@@ -174,6 +185,30 @@ export async function restoreLeadAction(formData: FormData) {
     redirect(leadDestination(leadId, undefined, messageFor(error)));
   }
   redirect(leadDestination(leadId, "Lead restored"));
+}
+
+export async function generateDecisionPlanAction(formData: FormData) {
+  const context = await requireAgencyContext();
+  const leadId = text(formData, "leadId");
+  let planVersion: number;
+  try {
+    const result = await generateAndSaveDecisionPlan(
+      prisma,
+      commandContext(context),
+      leadId,
+    );
+    planVersion = result.plan.planVersion;
+    revalidatePath(`/dashboard/leads/${leadId}`);
+    revalidatePath("/dashboard");
+  } catch (error) {
+    redirect(leadDestination(leadId, undefined, messageFor(error)));
+  }
+  redirect(
+    leadDestination(
+      leadId,
+      `Deterministic call plan v${planVersion} generated`,
+    ),
+  );
 }
 
 export async function assignLeadAction(formData: FormData) {
@@ -330,6 +365,13 @@ export async function updateHomeIntakeAction(formData: FormData) {
       texasCountyState: text(formData, "texasCountyState") as AnswerState,
       dwellingUse: optionalText(formData, "dwellingUse"),
       dwellingUseState: text(formData, "dwellingUseState") as AnswerState,
+      ownership: optionalText(formData, "ownership"),
+      ownershipState: text(formData, "ownershipState") as AnswerState,
+      constructionType: optionalText(formData, "constructionType"),
+      constructionTypeState: text(
+        formData,
+        "constructionTypeState",
+      ) as AnswerState,
       yearBuilt: optionalNumber(formData, "yearBuilt"),
       yearBuiltState: text(formData, "yearBuiltState") as AnswerState,
       squareFeet: optionalNumber(formData, "squareFeet"),
@@ -346,6 +388,11 @@ export async function updateHomeIntakeAction(formData: FormData) {
       ) as AnswerState,
       currentCarrier: optionalText(formData, "currentCarrier"),
       currentCarrierState: text(formData, "currentCarrierState") as AnswerState,
+      desiredEffectiveDate: optionalText(formData, "desiredEffectiveDate"),
+      desiredEffectiveState: text(
+        formData,
+        "desiredEffectiveState",
+      ) as AnswerState,
       coverageNotes: optionalText(formData, "coverageNotes"),
     });
     revalidatePath(`/dashboard/leads/${leadId}`);
@@ -354,6 +401,54 @@ export async function updateHomeIntakeAction(formData: FormData) {
     redirect(leadDestination(leadId, undefined, messageFor(error)));
   }
   redirect(leadDestination(leadId, "Texas home intake saved"));
+}
+
+export async function updateAutoIntakeAction(formData: FormData) {
+  const context = await requireAgencyContext();
+  const leadId = text(formData, "leadId");
+  try {
+    await updateAutoIntake(prisma, commandContext(context), {
+      leadId,
+      currentlyInsured:
+        optionalText(formData, "currentlyInsured") === undefined
+          ? undefined
+          : text(formData, "currentlyInsured") === "true",
+      currentlyInsuredState: text(
+        formData,
+        "currentlyInsuredState",
+      ) as AnswerState,
+      currentCarrier: optionalText(formData, "currentCarrier"),
+      currentCarrierState: text(formData, "currentCarrierState") as AnswerState,
+      policyExpirationDate: optionalText(formData, "policyExpirationDate"),
+      policyExpirationState: text(
+        formData,
+        "policyExpirationState",
+      ) as AnswerState,
+      desiredEffectiveDate: optionalText(formData, "desiredEffectiveDate"),
+      desiredEffectiveState: text(
+        formData,
+        "desiredEffectiveState",
+      ) as AnswerState,
+      garagingAddressLine1: optionalText(formData, "garagingAddressLine1"),
+      garagingAddressState: text(
+        formData,
+        "garagingAddressState",
+      ) as AnswerState,
+      garagingCity: optionalText(formData, "garagingCity"),
+      garagingCityState: text(formData, "garagingCityState") as AnswerState,
+      garagingPostalCode: optionalText(formData, "garagingPostalCode"),
+      garagingPostalCodeState: text(
+        formData,
+        "garagingPostalCodeState",
+      ) as AnswerState,
+      coverageNotes: optionalText(formData, "coverageNotes"),
+    });
+    revalidatePath(`/dashboard/leads/${leadId}`);
+    revalidatePath("/dashboard");
+  } catch (error) {
+    redirect(leadDestination(leadId, undefined, messageFor(error)));
+  }
+  redirect(leadDestination(leadId, "Texas auto intake saved"));
 }
 
 export async function scheduleCallbackAction(formData: FormData) {

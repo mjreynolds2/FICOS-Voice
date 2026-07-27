@@ -11,6 +11,7 @@ import {
   recordConsentAction,
   restoreLeadAction,
   scheduleCallbackAction,
+  updateAutoIntakeAction,
   updateHomeIntakeAction,
   upsertContactAction,
   upsertDriverAction,
@@ -216,6 +217,12 @@ export function LeadOperations({
         subtitle="Known, unknown, skipped, and not asked remain distinct"
       >
         <div className="space-y-3">
+          <details className="rounded-xl border border-slate-200 bg-white p-4">
+            <summary className="cursor-pointer text-xs font-semibold text-slate-700">
+              Auto coverage, timing, and Texas garaging
+            </summary>
+            <AutoIntakeForm lead={lead} />
+          </details>
           {lead.autoIntake?.drivers.map((driver) => (
             <details
               key={driver.id}
@@ -574,6 +581,26 @@ function HomeForm({ lead }: { lead: LeadDetail }) {
         defaultValue={home?.dwellingUseState}
       />
       <LabeledInput
+        label="Ownership"
+        name="ownership"
+        defaultValue={home?.ownership ?? ""}
+      />
+      <AnswerSelect
+        label="Ownership state"
+        name="ownershipState"
+        defaultValue={home?.ownershipState}
+      />
+      <LabeledInput
+        label="Construction type"
+        name="constructionType"
+        defaultValue={home?.constructionType ?? ""}
+      />
+      <AnswerSelect
+        label="Construction state"
+        name="constructionTypeState"
+        defaultValue={home?.constructionTypeState}
+      />
+      <LabeledInput
         label="Year built"
         name="yearBuilt"
         type="number"
@@ -638,6 +665,21 @@ function HomeForm({ lead }: { lead: LeadDetail }) {
         name="currentCarrierState"
         defaultValue={home?.currentCarrierState}
       />
+      <LabeledInput
+        label="Requested effective date"
+        name="desiredEffectiveDate"
+        type="date"
+        defaultValue={
+          home?.desiredEffectiveDate
+            ? home.desiredEffectiveDate.toISOString().slice(0, 10)
+            : ""
+        }
+      />
+      <AnswerSelect
+        label="Effective-date state"
+        name="desiredEffectiveState"
+        defaultValue={home?.desiredEffectiveState}
+      />
       <label className="md:col-span-4">
         <span className="form-label">Coverage notes</span>
         <textarea
@@ -650,6 +692,118 @@ function HomeForm({ lead }: { lead: LeadDetail }) {
       <div className="md:col-span-4 md:text-right">
         <button type="submit" className="button-primary">
           Save Texas home intake
+        </button>
+      </div>
+    </form>
+  );
+}
+
+function AutoIntakeForm({ lead }: { lead: LeadDetail }) {
+  const auto = lead.autoIntake;
+  const dateValue = (date?: Date | null) =>
+    date ? date.toISOString().slice(0, 10) : "";
+  return (
+    <form
+      action={updateAutoIntakeAction}
+      className="mt-4 grid gap-3 md:grid-cols-4"
+    >
+      <input type="hidden" name="leadId" value={lead.id} />
+      <label>
+        <span className="form-label">Currently insured</span>
+        <select
+          name="currentlyInsured"
+          defaultValue={
+            auto?.currentlyInsured === null ||
+            auto?.currentlyInsured === undefined
+              ? ""
+              : String(auto.currentlyInsured)
+          }
+          className="form-control"
+        >
+          <option value="">No value</option>
+          <option value="true">Yes</option>
+          <option value="false">No</option>
+        </select>
+      </label>
+      <AnswerSelect
+        label="Insurance answer state"
+        name="currentlyInsuredState"
+        defaultValue={auto?.currentlyInsuredState}
+      />
+      <LabeledInput
+        label="Current carrier"
+        name="currentCarrier"
+        defaultValue={auto?.currentCarrier ?? ""}
+      />
+      <AnswerSelect
+        label="Carrier answer state"
+        name="currentCarrierState"
+        defaultValue={auto?.currentCarrierState}
+      />
+      <LabeledInput
+        label="Policy expiration"
+        name="policyExpirationDate"
+        type="date"
+        defaultValue={dateValue(auto?.policyExpirationDate)}
+      />
+      <AnswerSelect
+        label="Expiration answer state"
+        name="policyExpirationState"
+        defaultValue={auto?.policyExpirationState}
+      />
+      <LabeledInput
+        label="Requested effective date"
+        name="desiredEffectiveDate"
+        type="date"
+        defaultValue={dateValue(auto?.desiredEffectiveDate)}
+      />
+      <AnswerSelect
+        label="Effective-date state"
+        name="desiredEffectiveState"
+        defaultValue={auto?.desiredEffectiveState}
+      />
+      <LabeledInput
+        label="Garaging street"
+        name="garagingAddressLine1"
+        defaultValue={auto?.garagingAddressLine1 ?? ""}
+      />
+      <AnswerSelect
+        label="Street answer state"
+        name="garagingAddressState"
+        defaultValue={auto?.garagingAddressState}
+      />
+      <LabeledInput
+        label="Texas garaging city"
+        name="garagingCity"
+        defaultValue={auto?.garagingCity ?? ""}
+      />
+      <AnswerSelect
+        label="City answer state"
+        name="garagingCityState"
+        defaultValue={auto?.garagingCityState}
+      />
+      <LabeledInput
+        label="Garaging ZIP"
+        name="garagingPostalCode"
+        defaultValue={auto?.garagingPostalCode ?? ""}
+      />
+      <AnswerSelect
+        label="ZIP answer state"
+        name="garagingPostalCodeState"
+        defaultValue={auto?.garagingPostalCodeState}
+      />
+      <label className="md:col-span-4">
+        <span className="form-label">Auto coverage notes</span>
+        <textarea
+          name="coverageNotes"
+          rows={3}
+          defaultValue={auto?.coverageNotes ?? ""}
+          className="form-control resize-y"
+        />
+      </label>
+      <div className="md:col-span-4 md:text-right">
+        <button type="submit" className="button-primary">
+          Save Texas auto intake
         </button>
       </div>
     </form>

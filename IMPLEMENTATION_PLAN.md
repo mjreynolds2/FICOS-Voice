@@ -34,6 +34,36 @@ Milestone 2 does not place calls. Calling should be a later milestone after
 consent evaluation, jurisdictional policy, provider error handling, transfer
 policy, Ava disclosure rules, and operational observability are specified.
 
+## Milestone 3 — Texas decision engine
+
+Status: implemented.
+
+1. Centralized and versioned Texas-only rules registry.
+2. Multi-signal Auto, Home, Auto and Home, Unknown, and Conflicting
+   classification.
+3. Transparent readiness and append-only consent evaluation.
+4. Missing-information and ordered question plans using explicit answer states.
+5. Product, bundle, call-flow, and next-action recommendations.
+6. Internal AgencyZoom source metadata and non-executing command plans.
+7. Versioned internal prompt assets with no OpenAI request.
+8. Immutable persisted plan versions, staleness checks, audit, and timeline.
+9. Authorized operational UI and deterministic unit/integration coverage.
+
+Milestone 3 produces no legal conclusion, underwriting decision, quote, call,
+CRM update, or AI-model output.
+
+## Recommended Milestone 4 — approval and operator workflow
+
+- Human approval/cancellation commands for planned AgencyZoom actions
+- Task completion and disposition workflows
+- Agency-specific, code-reviewed configuration overlays that preserve Texas
+  scope
+- Decision-plan comparison and printable licensed-staff handoff
+- Verified compliance-policy review with sources clearly separated from
+  internal FICOS rules
+- Adapter contracts, retry policy, and sandbox-only AgencyZoom integration
+  design without live production execution
+
 ## Later milestones
 
 ### Provider adapters
