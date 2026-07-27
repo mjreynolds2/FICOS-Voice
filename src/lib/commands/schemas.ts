@@ -3,6 +3,7 @@ import {
   AnswerState,
   ConsentStatus,
   ContactMethod,
+  LeadProductType,
   LeadStatus,
 } from "@/generated/prisma/enums";
 
@@ -27,6 +28,9 @@ export const createLeadSchema = z
     texasCounty: optionalText(80),
     notes: optionalText(2000),
     assignedToId: optionalText(128),
+    explicitProductType: z
+      .enum(LeadProductType)
+      .default(LeadProductType.UNKNOWN),
   })
   .refine((value) => value.phone || value.email, {
     message: "Provide at least one phone number or email address.",
@@ -41,6 +45,7 @@ export const updateLeadSchema = z.object({
   source: optionalText(120),
   texasCounty: optionalText(80),
   notes: optionalText(2000),
+  explicitProductType: z.enum(LeadProductType).optional(),
 });
 
 export const leadReferenceSchema = z.object({
@@ -98,6 +103,24 @@ export const upsertVehicleSchema = leadReferenceSchema.extend({
   annualMileage: z.number().int().min(0).max(250000).optional(),
 });
 
+export const updateAutoIntakeSchema = leadReferenceSchema.extend({
+  currentlyInsured: z.boolean().optional(),
+  currentlyInsuredState: z.enum(AnswerState),
+  currentCarrier: optionalText(120),
+  currentCarrierState: z.enum(AnswerState),
+  policyExpirationDate: optionalText(20),
+  policyExpirationState: z.enum(AnswerState),
+  desiredEffectiveDate: optionalText(20),
+  desiredEffectiveState: z.enum(AnswerState),
+  garagingAddressLine1: optionalText(160),
+  garagingAddressState: z.enum(AnswerState),
+  garagingCity: optionalText(80),
+  garagingCityState: z.enum(AnswerState),
+  garagingPostalCode: optionalText(10),
+  garagingPostalCodeState: z.enum(AnswerState),
+  coverageNotes: optionalText(2000),
+});
+
 export const updateHomeIntakeSchema = leadReferenceSchema.extend({
   propertyAddressLine1: optionalText(160),
   propertyAddressState: z.enum(AnswerState),
@@ -109,6 +132,10 @@ export const updateHomeIntakeSchema = leadReferenceSchema.extend({
   texasCountyState: z.enum(AnswerState),
   dwellingUse: optionalText(80),
   dwellingUseState: z.enum(AnswerState),
+  ownership: optionalText(80),
+  ownershipState: z.enum(AnswerState),
+  constructionType: optionalText(120),
+  constructionTypeState: z.enum(AnswerState),
   yearBuilt: z.number().int().min(1800).max(2100).optional(),
   yearBuiltState: z.enum(AnswerState),
   squareFeet: z.number().int().min(1).max(100000).optional(),
@@ -119,6 +146,8 @@ export const updateHomeIntakeSchema = leadReferenceSchema.extend({
   currentlyInsuredState: z.enum(AnswerState),
   currentCarrier: optionalText(120),
   currentCarrierState: z.enum(AnswerState),
+  desiredEffectiveDate: optionalText(20),
+  desiredEffectiveState: z.enum(AnswerState),
   coverageNotes: optionalText(2000),
 });
 
@@ -135,5 +164,6 @@ export type RecordConsentInput = z.input<typeof recordConsentSchema>;
 export type UpsertContactInput = z.input<typeof upsertContactSchema>;
 export type UpsertDriverInput = z.input<typeof upsertDriverSchema>;
 export type UpsertVehicleInput = z.input<typeof upsertVehicleSchema>;
+export type UpdateAutoIntakeInput = z.input<typeof updateAutoIntakeSchema>;
 export type UpdateHomeIntakeInput = z.input<typeof updateHomeIntakeSchema>;
 export type ScheduleCallbackInput = z.input<typeof scheduleCallbackSchema>;

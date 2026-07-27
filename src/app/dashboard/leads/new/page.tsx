@@ -78,6 +78,15 @@ export default async function NewLeadPage({ searchParams }: NewLeadPageProps) {
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField label="Texas county" name="texasCounty" />
               <FormField label="Lead source" name="source" />
+              <label>
+                <span className="form-label">Explicit product type</span>
+                <select name="explicitProductType" className="form-control">
+                  <option value="UNKNOWN">Unknown</option>
+                  <option value="AUTO">Auto</option>
+                  <option value="HOME">Home</option>
+                  <option value="AUTO_HOME">Auto and Home</option>
+                </select>
+              </label>
               <label className="sm:col-span-2">
                 <span className="form-label">Assign to</span>
                 <select name="assignedToId" className="form-control">

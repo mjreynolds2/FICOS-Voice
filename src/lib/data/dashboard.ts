@@ -238,6 +238,16 @@ export async function getLeadDetail(context: AgencyContext, leadId: string) {
         },
       },
       homeIntake: true,
+      agencyZoomProfile: true,
+      decisionPlans: {
+        orderBy: { planVersion: "desc" },
+        include: {
+          generatedByUser: true,
+          plannedAgencyZoomCommands: {
+            orderBy: { createdAt: "asc" },
+          },
+        },
+      },
       calls: {
         orderBy: { createdAt: "desc" },
         include: {

@@ -87,6 +87,19 @@ export default async function EditLeadPage({
               name="source"
               defaultValue={lead.source ?? ""}
             />
+            <label>
+              <span className="form-label">Explicit product type</span>
+              <select
+                name="explicitProductType"
+                defaultValue={lead.explicitProductType}
+                className="form-control"
+              >
+                <option value="UNKNOWN">Unknown</option>
+                <option value="AUTO">Auto</option>
+                <option value="HOME">Home</option>
+                <option value="AUTO_HOME">Auto and Home</option>
+              </select>
+            </label>
             <label className="sm:col-span-2">
               <span className="form-label">Notes</span>
               <textarea

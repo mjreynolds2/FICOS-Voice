@@ -60,6 +60,93 @@ enum AnswerState {
   NOT_ASKED
 }
 
+enum LeadProductType {
+  AUTO
+  HOME
+  AUTO_HOME
+  UNKNOWN
+}
+
+enum ClassifiedLeadType {
+  AUTO
+  HOME
+  AUTO_HOME
+  UNKNOWN
+  CONFLICTING
+}
+
+enum ClassificationConfidence {
+  HIGH
+  MEDIUM
+  LOW
+  NONE
+}
+
+enum ReadinessStatus {
+  READY
+  CONDITIONAL
+  BLOCKED
+  HUMAN_REVIEW
+}
+
+enum ProductRecommendation {
+  AUTO
+  HOME
+  AUTO_HOME_BUNDLE
+  HUMAN_REVIEW
+  INSUFFICIENT_INFORMATION
+}
+
+enum PromptAssetCategory {
+  GREETING
+  PRODUCT_IDENTIFICATION
+  CONSENT_CONFIRMATION
+  AUTO_INTAKE
+  HOME_INTAKE
+  BUNDLE_DISCUSSION
+  OBJECTION_HANDLING
+  CALLBACK
+  TRANSFER_SUMMARY
+  CALL_CLOSING
+}
+
+enum PromptAssetStatus {
+  DRAFT
+  ACTIVE
+  RETIRED
+}
+
+enum AgencyZoomCommandType {
+  MOVE_AGENCY_ZOOM_LEAD_STAGE
+  ASSIGN_AGENCY_ZOOM_LEAD
+  REASSIGN_AGENCY_ZOOM_LEAD
+  ADD_AGENCY_ZOOM_NOTE
+  CREATE_AGENCY_ZOOM_TASK
+  UPDATE_AGENCY_ZOOM_LEAD
+  MARK_AGENCY_ZOOM_LEAD_QUOTED
+  MARK_AGENCY_ZOOM_LEAD_CONTACTED
+  MARK_AGENCY_ZOOM_LEAD_DEAD
+  REQUEST_AGENCY_ZOOM_SYNCHRONIZATION
+}
+
+enum PlannedCommandLifecycle {
+  RECOMMENDED
+  APPROVED
+  EXECUTABLE
+  EXECUTED
+  FAILED
+  CANCELLED
+}
+
+enum CommandExecutionTiming {
+  IMMEDIATE_AFTER_APPROVAL
+  BEFORE_CONTACT
+  AFTER_CONTACT
+  WHEN_QUOTE_READY
+  AT_CALLBACK_TIME
+  MANUAL_REVIEW
+}
+
 enum CallStatus {
   QUEUED
   RINGING
@@ -122,12 +209,17 @@ enum AuditEventType {
   DRIVER_UPDATED
   VEHICLE_ADDED
   VEHICLE_UPDATED
+  AUTO_INTAKE_UPDATED
   HOME_INTAKE_UPDATED
   CALLBACK_SCHEDULED
   CALL_RECORDED
   TRANSFERRED
   CRM_SYNCED
   ACCESSED
+  DECISION_PLAN_GENERATED
+  DECISION_PLAN_SUPERSEDED
+  AGENCY_ZOOM_COMMAND_APPROVED
+  AGENCY_ZOOM_COMMAND_CANCELLED
 }
 
 enum TimelineEventType {
@@ -144,9 +236,14 @@ enum TimelineEventType {
   DRIVER_UPDATED
   VEHICLE_ADDED
   VEHICLE_UPDATED
+  AUTO_INTAKE_UPDATED
   HOME_INTAKE_UPDATED
   CALLBACK_SCHEDULED
   STATUS_CHANGED
+  DECISION_PLAN_GENERATED
+  DECISION_PLAN_SUPERSEDED
+  AGENCY_ZOOM_COMMAND_APPROVED
+  AGENCY_ZOOM_COMMAND_CANCELLED
 }
 
 enum TaskType {
@@ -187,6 +284,7 @@ model User {
   authoredAuditEvents    AuditEvent[]       @relation("AuditActorUser")
   authoredTimelineEvents TimelineEvent[]    @relation("TimelineActorUser")
   assignedTasks          Task[]             @relation("TaskAssignee")
+  generatedDecisionPlans DecisionPlan[]     @relation("DecisionPlanGeneratedBy")
 }
 
 model Agency {
@@ -205,6 +303,8 @@ model Agency {
   timelineEvents     TimelineEvent[]
   tasks              Task[]
   idempotencyRecords IdempotencyRecord[]
+  decisionPlans      DecisionPlan[]
+  promptAssets       PromptAsset[]
 }
 
 model AgencyMembership {
@@ -221,33 +321,36 @@ model AgencyMembership {
 }
 
 model Lead {
-  id              String          @id @default(cuid())
-  agencyId        String
-  assignedToId    String?
-  externalCrmId   String?
-  firstName       String
-  lastName        String
-  status          LeadStatus      @default(NEW)
-  source          String?
-  texasCounty     String?
-  notes           String?
-  lastContactedAt DateTime?
-  nextCallbackAt  DateTime?
-  quoteReadyAt    DateTime?
-  archivedAt      DateTime?
-  version         Int             @default(1)
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
-  agency          Agency          @relation(fields: [agencyId], references: [id], onDelete: Cascade)
-  assignedTo      User?           @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
-  contacts        LeadContact[]
-  consentRecords  ConsentRecord[]
-  autoIntake      AutoIntake?
-  homeIntake      HomeIntake?
-  calls           Call[]
-  auditEvents     AuditEvent[]
-  timelineEvents  TimelineEvent[]
-  tasks           Task[]
+  id                  String                 @id @default(cuid())
+  agencyId            String
+  assignedToId        String?
+  externalCrmId       String?
+  explicitProductType LeadProductType        @default(UNKNOWN)
+  firstName           String
+  lastName            String
+  status              LeadStatus             @default(NEW)
+  source              String?
+  texasCounty         String?
+  notes               String?
+  lastContactedAt     DateTime?
+  nextCallbackAt      DateTime?
+  quoteReadyAt        DateTime?
+  archivedAt          DateTime?
+  version             Int                    @default(1)
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
+  agency              Agency                 @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  assignedTo          User?                  @relation("LeadAssignee", fields: [assignedToId], references: [id], onDelete: SetNull)
+  contacts            LeadContact[]
+  consentRecords      ConsentRecord[]
+  autoIntake          AutoIntake?
+  homeIntake          HomeIntake?
+  calls               Call[]
+  auditEvents         AuditEvent[]
+  timelineEvents      TimelineEvent[]
+  tasks               Task[]
+  agencyZoomProfile   AgencyZoomLeadProfile?
+  decisionPlans       DecisionPlan[]
 
   @@index([agencyId, status])
   @@index([agencyId, archivedAt])
@@ -315,6 +418,12 @@ model AutoIntake {
   desiredEffectiveDate    DateTime?
   desiredEffectiveState   AnswerState           @default(NOT_ASKED)
   desiredEffectiveUnknown Boolean               @default(false)
+  garagingAddressLine1    String?
+  garagingAddressState    AnswerState           @default(NOT_ASKED)
+  garagingCity            String?
+  garagingCityState       AnswerState           @default(NOT_ASKED)
+  garagingPostalCode      String?
+  garagingPostalCodeState AnswerState           @default(NOT_ASKED)
   coverageNotes           String?
   createdAt               DateTime              @default(now())
   updatedAt               DateTime              @updatedAt
@@ -401,6 +510,12 @@ model HomeIntake {
   currentCarrier          String?
   currentCarrierState     AnswerState           @default(NOT_ASKED)
   currentCarrierUnknown   Boolean               @default(false)
+  ownership               String?
+  ownershipState          AnswerState           @default(NOT_ASKED)
+  constructionType        String?
+  constructionTypeState   AnswerState           @default(NOT_ASKED)
+  desiredEffectiveDate    DateTime?
+  desiredEffectiveState   AnswerState           @default(NOT_ASKED)
   coverageNotes           String?
   createdAt               DateTime              @default(now())
   updatedAt               DateTime              @updatedAt
@@ -546,4 +661,114 @@ model IdempotencyRecord {
 
   @@unique([agencyId, commandName, idempotencyKey])
   @@index([expiresAt])
+}
+
+model AgencyZoomLeadProfile {
+  id                     String    @id @default(cuid())
+  leadId                 String    @unique
+  agencyZoomLeadId       String?
+  source                 String?
+  vendorName             String?
+  pipeline               String?
+  stage                  String?
+  externalStatus         String?
+  externalAssignee       String?
+  tags                   Json?
+  customFields           Json?
+  importedFieldMappings  Json?
+  importedFilename       String?
+  importedAt             DateTime?
+  rawExternalProductType String?
+  originalImportMetadata Json?
+  lastSynchronizedAt     DateTime?
+  externalRecordVersion  String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+  lead                   Lead      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([agencyZoomLeadId])
+  @@index([lastSynchronizedAt])
+}
+
+model PromptAsset {
+  id             String              @id @default(cuid())
+  agencyId       String
+  stableKey      String
+  name           String
+  version        Int
+  status         PromptAssetStatus   @default(DRAFT)
+  category       PromptAssetCategory
+  content        String
+  productType    LeadProductType?
+  texasOnly      Boolean             @default(true)
+  activatedAt    DateTime?
+  supersededById String?
+  createdAt      DateTime            @default(now())
+  agency         Agency              @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  supersededBy   PromptAsset?        @relation("PromptAssetSupersession", fields: [supersededById], references: [id], onDelete: SetNull)
+  supersedes     PromptAsset[]       @relation("PromptAssetSupersession")
+
+  @@unique([agencyId, stableKey, version])
+  @@index([agencyId, status, category])
+}
+
+model DecisionPlan {
+  id                        String                     @id @default(cuid())
+  agencyId                  String
+  leadId                    String
+  planVersion               Int
+  engineVersion             String
+  texasRulesVersion         String
+  promptSetVersion          String
+  leadVersion               Int
+  classifiedLeadType        ClassifiedLeadType
+  classificationConfidence  ClassificationConfidence
+  readinessStatus           ReadinessStatus
+  readinessScore            Int
+  effectiveConsentState     ConsentStatus
+  productRecommendation     ProductRecommendation
+  bundleOpportunity         Boolean
+  classificationResult      Json
+  readinessResult           Json
+  consentEvaluation         Json
+  missingInformation        Json
+  questionPlan              Json
+  productRecommendations    Json
+  recommendedCallFlow       Json
+  recommendedNextAction     Json
+  promptReferences          Json
+  previousPlanId            String?
+  generatedByUserId         String
+  generatedAt               DateTime                   @default(now())
+  agency                    Agency                     @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  lead                      Lead                       @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  generatedByUser           User                       @relation("DecisionPlanGeneratedBy", fields: [generatedByUserId], references: [id], onDelete: Restrict)
+  previousPlan              DecisionPlan?              @relation("DecisionPlanVersions", fields: [previousPlanId], references: [id], onDelete: Restrict)
+  subsequentPlans           DecisionPlan[]             @relation("DecisionPlanVersions")
+  plannedAgencyZoomCommands PlannedAgencyZoomCommand[]
+
+  @@unique([leadId, planVersion])
+  @@index([agencyId, generatedAt])
+  @@index([leadId, generatedAt])
+}
+
+model PlannedAgencyZoomCommand {
+  id                       String                  @id @default(cuid())
+  decisionPlanId           String
+  commandType              AgencyZoomCommandType
+  lifecycleState           PlannedCommandLifecycle @default(RECOMMENDED)
+  reason                   String
+  requiredInputs           Json
+  currentKnownValues       Json
+  missingRequiredValues    Json
+  readyToExecute           Boolean
+  idempotencyBasis         String
+  originatingEngineVersion String
+  executionTiming          CommandExecutionTiming
+  requiresHumanApproval    Boolean                 @default(true)
+  createdAt                DateTime                @default(now())
+  decisionPlan             DecisionPlan            @relation(fields: [decisionPlanId], references: [id], onDelete: Cascade)
+
+  @@unique([decisionPlanId, commandType, idempotencyBasis])
+  @@index([decisionPlanId, lifecycleState])
 }

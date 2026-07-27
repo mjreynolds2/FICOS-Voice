@@ -23,6 +23,7 @@ import {
   leadReferenceSchema,
   recordConsentSchema,
   scheduleCallbackSchema,
+  updateAutoIntakeSchema,
   updateHomeIntakeSchema,
   updateLeadSchema,
   upsertContactSchema,
@@ -33,6 +34,7 @@ import {
   type CreateLeadInput,
   type RecordConsentInput,
   type ScheduleCallbackInput,
+  type UpdateAutoIntakeInput,
   type UpdateHomeIntakeInput,
   type UpdateLeadInput,
   type UpsertContactInput,
@@ -214,6 +216,7 @@ export async function createLead(
       data: {
         agencyId: context.agencyId,
         assignedToId: input.assignedToId,
+        explicitProductType: input.explicitProductType,
         firstName: input.firstName,
         lastName: input.lastName,
         status: LeadStatus.NEW,
@@ -245,6 +248,7 @@ export async function createLead(
           assignedToId: lead.assignedToId,
           source: lead.source,
           texasCounty: lead.texasCounty,
+          explicitProductType: lead.explicitProductType,
         },
       },
     });
@@ -279,6 +283,8 @@ export async function updateLead(
         source: input.source ?? null,
         texasCounty: input.texasCounty ?? null,
         notes: input.notes ?? null,
+        explicitProductType:
+          input.explicitProductType ?? before.explicitProductType,
         version: { increment: 1 },
       },
     });
@@ -300,6 +306,7 @@ export async function updateLead(
           lastName: before.lastName,
           source: before.source,
           texasCounty: before.texasCounty,
+          explicitProductType: before.explicitProductType,
           notes: before.notes,
           version: before.version,
         },
@@ -308,6 +315,7 @@ export async function updateLead(
           lastName: after.lastName,
           source: after.source,
           texasCounty: after.texasCounty,
+          explicitProductType: after.explicitProductType,
           notes: after.notes,
           version: after.version,
         },
@@ -758,6 +766,78 @@ export async function upsertVehicle(
   });
 }
 
+export async function updateAutoIntake(
+  db: PrismaClient,
+  context: CommandContext,
+  rawInput: UpdateAutoIntakeInput,
+) {
+  const input = updateAutoIntakeSchema.parse(rawInput);
+
+  return withAuthorization(db, context, async (tx) => {
+    const lead = await requireLead(tx, context, input.leadId);
+    const before = await tx.autoIntake.findUnique({
+      where: { leadId: lead.id },
+    });
+    const value = <T>(state: string, knownValue: T | undefined): T | null =>
+      state === "KNOWN" ? (knownValue ?? null) : null;
+    const dateValue = (state: string, knownValue?: string) =>
+      state === "KNOWN" && knownValue
+        ? new Date(`${knownValue}T00:00:00.000Z`)
+        : null;
+    const data = {
+      completionState: IntakeCompletionState.PARTIAL,
+      currentlyInsured: value(
+        input.currentlyInsuredState,
+        input.currentlyInsured,
+      ),
+      currentlyInsuredState: input.currentlyInsuredState,
+      currentCarrier: value(input.currentCarrierState, input.currentCarrier),
+      currentCarrierState: input.currentCarrierState,
+      policyExpirationDate: dateValue(
+        input.policyExpirationState,
+        input.policyExpirationDate,
+      ),
+      policyExpirationState: input.policyExpirationState,
+      desiredEffectiveDate: dateValue(
+        input.desiredEffectiveState,
+        input.desiredEffectiveDate,
+      ),
+      desiredEffectiveState: input.desiredEffectiveState,
+      garagingAddressLine1: value(
+        input.garagingAddressState,
+        input.garagingAddressLine1,
+      ),
+      garagingAddressState: input.garagingAddressState,
+      garagingCity: value(input.garagingCityState, input.garagingCity),
+      garagingCityState: input.garagingCityState,
+      garagingPostalCode: value(
+        input.garagingPostalCodeState,
+        input.garagingPostalCode,
+      ),
+      garagingPostalCodeState: input.garagingPostalCodeState,
+      coverageNotes: input.coverageNotes,
+    };
+    const auto = await tx.autoIntake.upsert({
+      where: { leadId: lead.id },
+      create: { leadId: lead.id, ...data },
+      update: data,
+    });
+    await tx.lead.update({
+      where: { id: lead.id },
+      data: { version: { increment: 1 } },
+    });
+    await recordBusinessEvent(tx, context, lead.id, {
+      auditType: AuditEventType.INTAKE_UPDATED,
+      timelineType: TimelineEventType.AUTO_INTAKE_UPDATED,
+      entityType: "AutoIntake",
+      entityId: auto.id,
+      summary: "Texas auto intake updated.",
+      metadata: { before, after: auto },
+    });
+    return auto;
+  });
+}
+
 export async function updateHomeIntake(
   db: PrismaClient,
   context: CommandContext,
@@ -795,6 +875,13 @@ export async function updateHomeIntake(
         texasCountyState: input.texasCountyState,
         dwellingUse: value(input.dwellingUseState, input.dwellingUse),
         dwellingUseState: input.dwellingUseState,
+        ownership: value(input.ownershipState, input.ownership),
+        ownershipState: input.ownershipState,
+        constructionType: value(
+          input.constructionTypeState,
+          input.constructionType,
+        ),
+        constructionTypeState: input.constructionTypeState,
         yearBuilt: value(input.yearBuiltState, input.yearBuilt),
         yearBuiltState: input.yearBuiltState,
         squareFeet: value(input.squareFeetState, input.squareFeet),
@@ -808,6 +895,11 @@ export async function updateHomeIntake(
         currentlyInsuredState: input.currentlyInsuredState,
         currentCarrier: value(input.currentCarrierState, input.currentCarrier),
         currentCarrierState: input.currentCarrierState,
+        desiredEffectiveDate:
+          input.desiredEffectiveState === "KNOWN" && input.desiredEffectiveDate
+            ? new Date(`${input.desiredEffectiveDate}T00:00:00.000Z`)
+            : null,
+        desiredEffectiveState: input.desiredEffectiveState,
         coverageNotes: input.coverageNotes,
       },
       update: {
@@ -829,6 +921,13 @@ export async function updateHomeIntake(
         texasCountyState: input.texasCountyState,
         dwellingUse: value(input.dwellingUseState, input.dwellingUse),
         dwellingUseState: input.dwellingUseState,
+        ownership: value(input.ownershipState, input.ownership),
+        ownershipState: input.ownershipState,
+        constructionType: value(
+          input.constructionTypeState,
+          input.constructionType,
+        ),
+        constructionTypeState: input.constructionTypeState,
         yearBuilt: value(input.yearBuiltState, input.yearBuilt),
         yearBuiltState: input.yearBuiltState,
         squareFeet: value(input.squareFeetState, input.squareFeet),
@@ -842,6 +941,11 @@ export async function updateHomeIntake(
         currentlyInsuredState: input.currentlyInsuredState,
         currentCarrier: value(input.currentCarrierState, input.currentCarrier),
         currentCarrierState: input.currentCarrierState,
+        desiredEffectiveDate:
+          input.desiredEffectiveState === "KNOWN" && input.desiredEffectiveDate
+            ? new Date(`${input.desiredEffectiveDate}T00:00:00.000Z`)
+            : null,
+        desiredEffectiveState: input.desiredEffectiveState,
         coverageNotes: input.coverageNotes,
       },
     });
