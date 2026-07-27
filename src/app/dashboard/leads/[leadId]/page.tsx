@@ -17,10 +17,15 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ConsentBadge, StatusBadge } from "@/components/status-badge";
+import { AvaOperatingPanel } from "@/components/ava-operating-panel";
 import { LeadOperations } from "@/components/lead-operations";
 import { LeadDecisionPanel } from "@/components/lead-decision-panel";
 import { requireAgencyContext } from "@/lib/auth/agency-context";
-import { getAgencyMembers, getLeadDetail } from "@/lib/data/dashboard";
+import {
+  getAgencyMembers,
+  getAvaOperatingConfiguration,
+  getLeadDetail,
+} from "@/lib/data/dashboard";
 import { formatDate, initials, titleCaseEnum } from "@/lib/presentation";
 
 type LeadDetailPageProps = {
@@ -43,9 +48,10 @@ export default async function LeadDetailPage({
 }: LeadDetailPageProps) {
   const context = await requireAgencyContext();
   const [{ leadId }, query] = await Promise.all([params, searchParams]);
-  const [lead, members] = await Promise.all([
+  const [lead, members, avaConfiguration] = await Promise.all([
     getLeadDetail(context, leadId),
     getAgencyMembers(context),
+    getAvaOperatingConfiguration(context),
   ]);
 
   if (!lead) {
@@ -312,6 +318,12 @@ export default async function LeadDetailPage({
           </section>
 
           <LeadDecisionPanel lead={lead} />
+
+          <AvaOperatingPanel
+            lead={lead}
+            members={members}
+            configuration={avaConfiguration}
+          />
 
           <LeadOperations lead={lead} members={members} />
         </div>

@@ -2,7 +2,11 @@ import "dotenv/config";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import {
   ActorType,
+  ApprovalRequestStatus,
+  ApprovalRequestType,
+  AvaPolicyCategory,
   AgencyRole,
+  AgencyZoomCommandType,
   AnswerState,
   AuditEventType,
   CallDirection,
@@ -10,10 +14,18 @@ import {
   CallOutcome,
   CallStatus,
   ConsentStatus,
+  ConversationMemoryCategory,
+  ConversationState,
+  ConversationWorkflowStatus,
   ContactMethod,
+  ExecutionQueueStatus,
+  HandoffStatus,
+  HandoffUrgency,
   IntakeCompletionState,
   LeadStatus,
   LeadProductType,
+  OperatingPolicyStatus,
+  PlannedCommandLifecycle,
   PromptAssetCategory,
   PromptAssetStatus,
   PrismaClient,
@@ -23,6 +35,7 @@ import {
   TimelineEventType,
   TranscriptSpeaker,
 } from "../src/generated/prisma/client";
+import { generateAndSaveDecisionPlan } from "../src/lib/commands/decision-plan-service";
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -54,6 +67,24 @@ async function dropImmutableTriggers() {
   );
   await prisma.$executeRawUnsafe(
     'DROP TRIGGER IF EXISTS "AuditEvent_prevent_delete"',
+  );
+  await prisma.$executeRawUnsafe(
+    'DROP TRIGGER IF EXISTS "ConversationStateTransition_prevent_update"',
+  );
+  await prisma.$executeRawUnsafe(
+    'DROP TRIGGER IF EXISTS "ConversationStateTransition_prevent_delete"',
+  );
+  await prisma.$executeRawUnsafe(
+    'DROP TRIGGER IF EXISTS "ApprovalDecision_prevent_update"',
+  );
+  await prisma.$executeRawUnsafe(
+    'DROP TRIGGER IF EXISTS "ApprovalDecision_prevent_delete"',
+  );
+  await prisma.$executeRawUnsafe(
+    'DROP TRIGGER IF EXISTS "ConversationMemoryEntry_prevent_update"',
+  );
+  await prisma.$executeRawUnsafe(
+    'DROP TRIGGER IF EXISTS "ConversationMemoryEntry_prevent_delete"',
   );
 }
 
@@ -100,11 +131,60 @@ async function restoreImmutableTriggers() {
       SELECT RAISE(ABORT, 'Audit events are immutable');
     END
   `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "ConversationStateTransition_prevent_update"
+    BEFORE UPDATE ON "ConversationStateTransition"
+    BEGIN
+      SELECT RAISE(ABORT, 'Conversation state transitions are immutable');
+    END
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "ConversationStateTransition_prevent_delete"
+    BEFORE DELETE ON "ConversationStateTransition"
+    BEGIN
+      SELECT RAISE(ABORT, 'Conversation state transitions are immutable');
+    END
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "ApprovalDecision_prevent_update"
+    BEFORE UPDATE ON "ApprovalDecision"
+    BEGIN
+      SELECT RAISE(ABORT, 'Approval decisions are immutable');
+    END
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "ApprovalDecision_prevent_delete"
+    BEFORE DELETE ON "ApprovalDecision"
+    BEGIN
+      SELECT RAISE(ABORT, 'Approval decisions are immutable');
+    END
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "ConversationMemoryEntry_prevent_update"
+    BEFORE UPDATE ON "ConversationMemoryEntry"
+    BEGIN
+      SELECT RAISE(ABORT, 'Conversation memory entries are immutable');
+    END
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "ConversationMemoryEntry_prevent_delete"
+    BEFORE DELETE ON "ConversationMemoryEntry"
+    BEGIN
+      SELECT RAISE(ABORT, 'Conversation memory entries are immutable');
+    END
+  `);
 }
 
 async function clearDatabase() {
   await dropImmutableTriggers();
   await prisma.$transaction([
+    prisma.conversationMemoryEntry.deleteMany(),
+    prisma.approvalDecision.deleteMany(),
+    prisma.agencyZoomExecutionQueueItem.deleteMany(),
+    prisma.licensedAgentHandoff.deleteMany(),
+    prisma.approvalRequest.deleteMany(),
+    prisma.conversationStateTransition.deleteMany(),
+    prisma.conversationWorkflow.deleteMany(),
     prisma.transcriptEntry.deleteMany(),
     prisma.callEvent.deleteMany(),
     prisma.call.deleteMany(),
@@ -122,6 +202,8 @@ async function clearDatabase() {
     prisma.agencyZoomLeadProfile.deleteMany(),
     prisma.leadContact.deleteMany(),
     prisma.lead.deleteMany(),
+    prisma.conversationTransitionRule.deleteMany(),
+    prisma.avaPolicy.deleteMany(),
     prisma.promptAsset.deleteMany(),
     prisma.agencyMembership.deleteMany(),
     prisma.agency.deleteMany(),
@@ -220,6 +302,144 @@ async function main() {
         },
       },
     },
+  });
+
+  await prisma.avaPolicy.create({
+    data: {
+      agencyId: agency.id,
+      stableKey: "ava.identity.core",
+      version: 1,
+      category: AvaPolicyCategory.IDENTITY,
+      enabled: true,
+      effectiveDate: at("2026-07-26T18:00:00.000Z"),
+      description:
+        "Established Ava identity constraints from the FICOS product requirements.",
+      configuration: {
+        assistantName: "Ava by FICOS",
+        isArtificialIntelligence: true,
+        mayClaimHuman: false,
+        agencyRelationshipDisclosureRequired: true,
+      },
+      status: OperatingPolicyStatus.ACTIVE,
+    },
+  });
+
+  const unconfiguredPolicyCategories = [
+    AvaPolicyCategory.GREETING_STRATEGY,
+    AvaPolicyCategory.CONVERSATION_POLICY,
+    AvaPolicyCategory.ESCALATION_POLICY,
+    AvaPolicyCategory.TRANSFER_POLICY,
+    AvaPolicyCategory.CALLBACK_POLICY,
+    AvaPolicyCategory.OBJECTION_POLICY,
+    AvaPolicyCategory.COMPLIANCE_POLICY,
+    AvaPolicyCategory.CONVERSATION_GOAL,
+    AvaPolicyCategory.SUCCESS_METRIC,
+  ];
+  await prisma.avaPolicy.createMany({
+    data: unconfiguredPolicyCategories.map((category) => ({
+      agencyId: agency.id,
+      stableKey: `ava.${category.toLowerCase()}.unconfigured`,
+      version: 1,
+      category,
+      enabled: false,
+      description:
+        "Intentionally unconfigured Milestone 4 placeholder. No behavior rule is defined.",
+      configuration: {
+        configured: false,
+        placeholderOnly: true,
+      },
+      status: OperatingPolicyStatus.DRAFT,
+    })),
+  });
+
+  const technicalTransitions: Array<
+    readonly [ConversationState, ConversationState]
+  > = [
+    [ConversationState.NEW, ConversationState.AWAITING_CONTACT],
+    [ConversationState.NEW, ConversationState.CLOSED],
+    [ConversationState.NEW, ConversationState.DO_NOT_CONTACT],
+    [ConversationState.AWAITING_CONTACT, ConversationState.GREETING],
+    [ConversationState.AWAITING_CONTACT, ConversationState.CALLBACK_SCHEDULED],
+    [ConversationState.AWAITING_CONTACT, ConversationState.CLOSED],
+    [ConversationState.AWAITING_CONTACT, ConversationState.DO_NOT_CONTACT],
+    [ConversationState.GREETING, ConversationState.PRODUCT_CONFIRMATION],
+    [ConversationState.GREETING, ConversationState.CONSENT_REVIEW],
+    [ConversationState.GREETING, ConversationState.HUMAN_TRANSFER],
+    [ConversationState.GREETING, ConversationState.CALLBACK_SCHEDULED],
+    [ConversationState.GREETING, ConversationState.CLOSED],
+    [ConversationState.GREETING, ConversationState.DO_NOT_CONTACT],
+    [ConversationState.PRODUCT_CONFIRMATION, ConversationState.CONSENT_REVIEW],
+    [ConversationState.PRODUCT_CONFIRMATION, ConversationState.AUTO_INTAKE],
+    [ConversationState.PRODUCT_CONFIRMATION, ConversationState.HOME_INTAKE],
+    [
+      ConversationState.PRODUCT_CONFIRMATION,
+      ConversationState.BUNDLE_DISCUSSION,
+    ],
+    [ConversationState.PRODUCT_CONFIRMATION, ConversationState.HUMAN_TRANSFER],
+    [ConversationState.PRODUCT_CONFIRMATION, ConversationState.CLOSED],
+    [ConversationState.PRODUCT_CONFIRMATION, ConversationState.DO_NOT_CONTACT],
+    [ConversationState.CONSENT_REVIEW, ConversationState.AUTO_INTAKE],
+    [ConversationState.CONSENT_REVIEW, ConversationState.HOME_INTAKE],
+    [ConversationState.CONSENT_REVIEW, ConversationState.BUNDLE_DISCUSSION],
+    [ConversationState.CONSENT_REVIEW, ConversationState.HUMAN_TRANSFER],
+    [ConversationState.CONSENT_REVIEW, ConversationState.CALLBACK_SCHEDULED],
+    [ConversationState.CONSENT_REVIEW, ConversationState.CLOSED],
+    [ConversationState.CONSENT_REVIEW, ConversationState.DO_NOT_CONTACT],
+    [ConversationState.AUTO_INTAKE, ConversationState.HOME_INTAKE],
+    [ConversationState.AUTO_INTAKE, ConversationState.BUNDLE_DISCUSSION],
+    [ConversationState.AUTO_INTAKE, ConversationState.QUOTE_PREPARATION],
+    [ConversationState.AUTO_INTAKE, ConversationState.HUMAN_TRANSFER],
+    [ConversationState.AUTO_INTAKE, ConversationState.CALLBACK_SCHEDULED],
+    [ConversationState.AUTO_INTAKE, ConversationState.COMPLETED],
+    [ConversationState.AUTO_INTAKE, ConversationState.CLOSED],
+    [ConversationState.AUTO_INTAKE, ConversationState.DO_NOT_CONTACT],
+    [ConversationState.HOME_INTAKE, ConversationState.AUTO_INTAKE],
+    [ConversationState.HOME_INTAKE, ConversationState.BUNDLE_DISCUSSION],
+    [ConversationState.HOME_INTAKE, ConversationState.QUOTE_PREPARATION],
+    [ConversationState.HOME_INTAKE, ConversationState.HUMAN_TRANSFER],
+    [ConversationState.HOME_INTAKE, ConversationState.CALLBACK_SCHEDULED],
+    [ConversationState.HOME_INTAKE, ConversationState.COMPLETED],
+    [ConversationState.HOME_INTAKE, ConversationState.CLOSED],
+    [ConversationState.HOME_INTAKE, ConversationState.DO_NOT_CONTACT],
+    [ConversationState.BUNDLE_DISCUSSION, ConversationState.AUTO_INTAKE],
+    [ConversationState.BUNDLE_DISCUSSION, ConversationState.HOME_INTAKE],
+    [ConversationState.BUNDLE_DISCUSSION, ConversationState.QUOTE_PREPARATION],
+    [ConversationState.BUNDLE_DISCUSSION, ConversationState.HUMAN_TRANSFER],
+    [ConversationState.BUNDLE_DISCUSSION, ConversationState.CALLBACK_SCHEDULED],
+    [ConversationState.BUNDLE_DISCUSSION, ConversationState.COMPLETED],
+    [ConversationState.BUNDLE_DISCUSSION, ConversationState.CLOSED],
+    [ConversationState.BUNDLE_DISCUSSION, ConversationState.DO_NOT_CONTACT],
+    [ConversationState.QUOTE_PREPARATION, ConversationState.HUMAN_TRANSFER],
+    [ConversationState.QUOTE_PREPARATION, ConversationState.CALLBACK_SCHEDULED],
+    [ConversationState.QUOTE_PREPARATION, ConversationState.COMPLETED],
+    [ConversationState.QUOTE_PREPARATION, ConversationState.CLOSED],
+    [ConversationState.HUMAN_TRANSFER, ConversationState.COMPLETED],
+    [ConversationState.HUMAN_TRANSFER, ConversationState.CALLBACK_SCHEDULED],
+    [ConversationState.HUMAN_TRANSFER, ConversationState.CLOSED],
+    [ConversationState.CALLBACK_SCHEDULED, ConversationState.AWAITING_CONTACT],
+    [ConversationState.CALLBACK_SCHEDULED, ConversationState.COMPLETED],
+    [ConversationState.CALLBACK_SCHEDULED, ConversationState.CLOSED],
+    [ConversationState.CALLBACK_SCHEDULED, ConversationState.DO_NOT_CONTACT],
+    [ConversationState.COMPLETED, ConversationState.CLOSED],
+    [ConversationState.DO_NOT_CONTACT, ConversationState.CLOSED],
+  ];
+  await prisma.conversationTransitionRule.createMany({
+    data: technicalTransitions.map(([fromState, toState]) => ({
+      agencyId: agency.id,
+      stableKey: `conversation.${fromState.toLowerCase()}.${toState.toLowerCase()}`,
+      version: 1,
+      fromState,
+      toState,
+      enabled: true,
+      effectiveDate: at("2026-07-26T18:00:00.000Z"),
+      description:
+        "Technical lifecycle path only. It does not define what Ava should say or when this transition should be selected.",
+      configuration: {
+        technicalLifecycleOnly: true,
+        selectionCriteriaConfigured: false,
+      },
+      status: OperatingPolicyStatus.ACTIVE,
+    })),
   });
 
   const promptAssets = [
@@ -1054,8 +1274,243 @@ async function main() {
 
   await restoreImmutableTriggers();
 
+  const context = { userId: owner.id, agencyId: agency.id };
+  const [jenniferPlan, , , elenaPlan] = await Promise.all([
+    generateAndSaveDecisionPlan(prisma, context, jennifer.id),
+    generateAndSaveDecisionPlan(prisma, context, createdLeads[0]!.id),
+    generateAndSaveDecisionPlan(prisma, context, createdLeads[1]!.id),
+    generateAndSaveDecisionPlan(prisma, context, createdLeads[2]!.id),
+  ]);
+
+  const workflow = await prisma.conversationWorkflow.create({
+    data: {
+      agencyId: agency.id,
+      leadId: jennifer.id,
+      decisionPlanId: jenniferPlan.plan.id,
+      currentState: ConversationState.CONSENT_REVIEW,
+      status: ConversationWorkflowStatus.OPEN,
+      version: 5,
+      createdByUserId: owner.id,
+      startedAt: at("2026-07-26T19:00:00.000Z"),
+    },
+  });
+  const workflowTransitions = [
+    [
+      ConversationState.NEW,
+      ConversationState.AWAITING_CONTACT,
+      "Conversation preparation was recorded.",
+      "2026-07-26T19:01:00.000Z",
+    ],
+    [
+      ConversationState.AWAITING_CONTACT,
+      ConversationState.GREETING,
+      "Greeting stage was recorded for the local development workflow.",
+      "2026-07-26T19:02:00.000Z",
+    ],
+    [
+      ConversationState.GREETING,
+      ConversationState.PRODUCT_CONFIRMATION,
+      "The requested products were ready for confirmation.",
+      "2026-07-26T19:03:00.000Z",
+    ],
+    [
+      ConversationState.PRODUCT_CONFIRMATION,
+      ConversationState.CONSENT_REVIEW,
+      "Method-specific consent review was required.",
+      "2026-07-26T19:04:00.000Z",
+    ],
+  ] as const;
+  await prisma.conversationStateTransition.createMany({
+    data: workflowTransitions.map(
+      ([fromState, toState, reason, occurredAt]) => ({
+        agencyId: agency.id,
+        leadId: jennifer.id,
+        workflowId: workflow.id,
+        fromState,
+        toState,
+        ruleKey: `conversation.${fromState.toLowerCase()}.${toState.toLowerCase()}`,
+        ruleVersion: 1,
+        reason,
+        actorUserId: owner.id,
+        metadata: {
+          seededDevelopmentRecord: true,
+          liveConversationOccurred: false,
+        },
+        occurredAt: at(occurredAt),
+      }),
+    ),
+  });
+
+  await prisma.conversationMemoryEntry.createMany({
+    data: [
+      {
+        agencyId: agency.id,
+        leadId: jennifer.id,
+        workflowId: workflow.id,
+        category: ConversationMemoryCategory.CUSTOMER_PREFERENCE,
+        summary: "Weekday afternoon follow-up preferred.",
+        details: {
+          preference: "weekday afternoons",
+          confirmedDuringLiveConversation: false,
+        },
+        source: "Existing lead notes",
+        capturedByUserId: owner.id,
+        occurredAt: at("2026-07-26T19:05:00.000Z"),
+      },
+      {
+        agencyId: agency.id,
+        leadId: jennifer.id,
+        workflowId: workflow.id,
+        category: ConversationMemoryCategory.CALLBACK_REQUEST,
+        summary: "Development callback is scheduled for July 28.",
+        details: {
+          requestedAt: "2026-07-28T19:30:00.000Z",
+          externalCallScheduled: false,
+        },
+        source: "Lead callback field",
+        capturedByUserId: owner.id,
+        occurredAt: at("2026-07-26T19:06:00.000Z"),
+      },
+      {
+        agencyId: agency.id,
+        leadId: jennifer.id,
+        workflowId: workflow.id,
+        category: ConversationMemoryCategory.UNRESOLVED_QUESTION,
+        summary: "Roof year remains unresolved.",
+        details: {
+          questionKey: "home.roof_year",
+          answerState: "NOT_ASKED",
+        },
+        source: "Latest deterministic decision plan",
+        capturedByUserId: owner.id,
+        occurredAt: at("2026-07-26T19:07:00.000Z"),
+      },
+    ],
+  });
+
+  const callPlanApproval = await prisma.approvalRequest.create({
+    data: {
+      agencyId: agency.id,
+      leadId: elenaPlan.plan.leadId,
+      decisionPlanId: elenaPlan.plan.id,
+      type: ApprovalRequestType.CALL_PLAN,
+      status: ApprovalRequestStatus.PENDING,
+      reason: "Licensed staff review requested before any future contact.",
+      requestedByUserId: owner.id,
+      createdAt: at("2026-07-26T19:10:00.000Z"),
+    },
+  });
+  const plannedCommand = jenniferPlan.plan.plannedAgencyZoomCommands.find(
+    (command) =>
+      command.commandType === AgencyZoomCommandType.CREATE_AGENCY_ZOOM_TASK,
+  );
+  if (!plannedCommand) {
+    throw new Error(
+      "Expected Jennifer's decision plan to include a planned AgencyZoom task.",
+    );
+  }
+  const commandApproval = await prisma.approvalRequest.create({
+    data: {
+      agencyId: agency.id,
+      leadId: jennifer.id,
+      decisionPlanId: jenniferPlan.plan.id,
+      plannedAgencyZoomCommandId: plannedCommand.id,
+      workflowId: workflow.id,
+      type: ApprovalRequestType.AGENCY_ZOOM_COMMAND_EXECUTION,
+      status: ApprovalRequestStatus.PENDING,
+      reason:
+        "Human approval is required before this local command could become executable.",
+      requestedByUserId: owner.id,
+      createdAt: at("2026-07-26T19:11:00.000Z"),
+    },
+  });
+  await prisma.agencyZoomExecutionQueueItem.create({
+    data: {
+      agencyId: agency.id,
+      leadId: jennifer.id,
+      plannedCommandId: plannedCommand.id,
+      approvalRequestId: commandApproval.id,
+      status: ExecutionQueueStatus.QUEUED,
+      payload: {
+        commandType: plannedCommand.commandType,
+        currentKnownValues: plannedCommand.currentKnownValues,
+        requiredInputs: plannedCommand.requiredInputs,
+        externalRequestSent: false,
+      },
+      idempotencyKey: `${plannedCommand.idempotencyBasis}:approval:${commandApproval.id}`,
+    },
+  });
+
+  await prisma.licensedAgentHandoff.create({
+    data: {
+      agencyId: agency.id,
+      leadId: jennifer.id,
+      decisionPlanId: jenniferPlan.plan.id,
+      workflowId: workflow.id,
+      reason: "Licensed review of the bundled intake is requested.",
+      urgency: HandoffUrgency.PRIORITY,
+      summary:
+        "Review the deterministic bundle plan, unresolved roof year, and policy expiration before follow-up.",
+      completedIntake: {
+        auto: "PARTIAL",
+        home: "PARTIAL",
+      },
+      missingInformation: jenniferPlan.output.missingInformation,
+      customerPreferences: {
+        followUpWindow: "weekday afternoons",
+      },
+      plannedAgencyZoomActions: jenniferPlan.plan.plannedAgencyZoomCommands.map(
+        (command) => ({
+          id: command.id,
+          type: command.commandType,
+          lifecycleState: PlannedCommandLifecycle.RECOMMENDED,
+          executed: false,
+        }),
+      ),
+      status: HandoffStatus.WAITING,
+      assignedToUserId: producer.id,
+      createdByUserId: owner.id,
+      createdAt: at("2026-07-26T19:12:00.000Z"),
+    },
+  });
+
+  await prisma.timelineEvent.createMany({
+    data: [
+      {
+        agencyId: agency.id,
+        leadId: jennifer.id,
+        actorUserId: owner.id,
+        actorType: ActorType.HUMAN,
+        eventType: TimelineEventType.CONVERSATION_WORKFLOW_CREATED,
+        summary:
+          "Local conversation workflow created; no live conversation occurred.",
+        occurredAt: at("2026-07-26T19:00:00.000Z"),
+      },
+      {
+        agencyId: agency.id,
+        leadId: elenaPlan.plan.leadId,
+        actorUserId: owner.id,
+        actorType: ActorType.HUMAN,
+        eventType: TimelineEventType.APPROVAL_REQUESTED,
+        summary: "Call-plan approval requested.",
+        metadata: { approvalRequestId: callPlanApproval.id },
+        occurredAt: at("2026-07-26T19:10:00.000Z"),
+      },
+      {
+        agencyId: agency.id,
+        leadId: jennifer.id,
+        actorUserId: owner.id,
+        actorType: ActorType.HUMAN,
+        eventType: TimelineEventType.HANDOFF_CREATED,
+        summary:
+          "Structured licensed-agent handoff created; no transfer occurred.",
+        occurredAt: at("2026-07-26T19:12:00.000Z"),
+      },
+    ],
+  });
+
   console.log(
-    "Seeded 3 users, 2 isolated Texas agencies, 12 classified and unclassified leads, AgencyZoom planning metadata, 10 versioned prompt assets, explicit consent history, Texas intake answer states, tasks, immutable timeline events, and audit history.",
+    "Seeded 3 users, 2 isolated Texas agencies, 12 leads, 4 deterministic plans, 10 prompt assets, 10 Ava policy records (only identity active), technical transition rules, a local workflow, append-only memory, 2 pending approvals, a local-only AgencyZoom queue item, a structured handoff, and immutable audit/timeline history.",
   );
 }
 

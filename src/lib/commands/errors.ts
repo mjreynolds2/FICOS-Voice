@@ -28,3 +28,17 @@ export class ConflictError extends Error {
     this.name = "ConflictError";
   }
 }
+
+export class InvalidTransitionError extends Error {
+  constructor(message = "The requested state transition is not allowed.") {
+    super(message);
+    this.name = "InvalidTransitionError";
+  }
+}
+
+export class InvalidApprovalDecisionError extends Error {
+  constructor(message = "The requested approval decision is not allowed.") {
+    super(message);
+    this.name = "InvalidApprovalDecisionError";
+  }
+}

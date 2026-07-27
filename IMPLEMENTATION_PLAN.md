@@ -1,92 +1,62 @@
 # Implementation plan
 
-## Milestone 1 — foundation and read-only operations
+## Milestones 1–3
 
 Status: implemented.
 
-1. Establish the Next.js, TypeScript, Tailwind, Prisma, SQLite, Zod, Vitest,
-   ESLint, and Prettier foundation.
-2. Model agency tenancy, lead intake, consent, call history, transcripts, audit
-   history, and idempotency.
-3. Create and apply an initial migration.
-4. Seed fictional multi-agency development data.
-5. Isolate a development-only access gate.
-6. Build the agency overview and lead detail experience.
-7. Document architecture, boundaries, and verification.
+- Milestone 1 established the Next.js, TypeScript, Tailwind, Prisma, SQLite,
+  access-gate, data, dashboard, and testing foundation.
+- Milestone 2 added authorized Texas lead, consent, assignment, callback,
+  intake, audit, and immutable timeline commands.
+- Milestone 3 added deterministic classification, readiness, question/call
+  planning, Texas rules, prompt assets, AgencyZoom planning, immutable plan
+  versions, and plan staleness.
 
-## Milestone 2 — Texas business operations
+## Milestone 4 — Ava operating system framework
 
 Status: implemented.
 
-Milestone 2 remains provider-independent and implements first-party workflow
-commands:
+1. Add an agency-scoped, versioned policy registry for all requested Ava
+   behavior categories without inventing policy content.
+2. Add a versioned technical conversation-transition registry and pure,
+   deterministic state validator.
+3. Persist workflows and immutable state transitions transactionally.
+4. Add audited call-plan, command, override, rejection, cancellation, and
+   resubmission approvals.
+5. Add a local-only AgencyZoom execution queue with explicit lifecycle and
+   idempotency.
+6. Add structured licensed-agent handoff persistence without live transfer.
+7. Add append-only persistent conversation memory.
+8. Expand dashboard and lead-detail operations for human-controlled workflows.
+9. Seed realistic local records while clearly labeling non-executed behavior.
+10. Add unit and SQLite integration coverage for every subsystem.
 
-1. Membership-derived agency authorization for reads and writes.
-2. Zod-validated transactional command service.
-3. Lead lifecycle, assignment, status, contact, intake, callback, and consent
-   commands.
-4. Explicit known, unknown, skipped, and not-asked answer handling.
-5. Transactional audit and immutable timeline events.
-6. Optimistic version checks and duplicate detection.
-7. Accessible server-action forms and integration tests.
+## Recommended Milestone 5 — policy authoring and operator work management
 
-Milestone 2 does not place calls. Calling should be a later milestone after
-consent evaluation, jurisdictional policy, provider error handling, transfer
-policy, Ava disclosure rules, and operational observability are specified.
+Milestone 5 should remain provider-independent:
 
-## Milestone 3 — Texas decision engine
+- define reviewed agency policy content and precedence with explicit activation
+  workflow; do not auto-activate drafts
+- add policy validation, comparison, activation/retirement, and rollback
+- add handoff accept, reassign, complete, and cancel commands
+- add callback work-item completion and disposition
+- add queue operator retry/cancel controls while keeping execution adapter-free
+- add decision-plan and policy impact previews
+- add retention/redaction classification for future transcript and memory data
+- add approval separation-of-duties rules only after business owners define them
+- document verified compliance sources separately from internal FICOS policy
 
-Status: implemented.
+## Later provider work
 
-1. Centralized and versioned Texas-only rules registry.
-2. Multi-signal Auto, Home, Auto and Home, Unknown, and Conflicting
-   classification.
-3. Transparent readiness and append-only consent evaluation.
-4. Missing-information and ordered question plans using explicit answer states.
-5. Product, bundle, call-flow, and next-action recommendations.
-6. Internal AgencyZoom source metadata and non-executing command plans.
-7. Versioned internal prompt assets with no OpenAI request.
-8. Immutable persisted plan versions, staleness checks, audit, and timeline.
-9. Authorized operational UI and deterministic unit/integration coverage.
+Only after policy and security review:
 
-Milestone 3 produces no legal conclusion, underwriting decision, quote, call,
-CRM update, or AI-model output.
+- verified AgencyZoom sandbox contract and adapter
+- durable outbox/executor with bounded retry and observability
+- Twilio transport boundary
+- OpenAI Realtime session boundary
+- Ava disclosure enforcement and approved prompt assembly
+- live-transfer orchestration
+- production identity, secrets, deployment, telemetry, and retention controls
 
-## Recommended Milestone 4 — approval and operator workflow
-
-- Human approval/cancellation commands for planned AgencyZoom actions
-- Task completion and disposition workflows
-- Agency-specific, code-reviewed configuration overlays that preserve Texas
-  scope
-- Decision-plan comparison and printable licensed-staff handoff
-- Verified compliance-policy review with sources clearly separated from
-  internal FICOS rules
-- Adapter contracts, retry policy, and sandbox-only AgencyZoom integration
-  design without live production execution
-
-## Later milestones
-
-### Provider adapters
-
-- AgencyZoom ingestion and synchronization behind an adapter boundary
-- Twilio call orchestration behind a transport boundary
-- OpenAI Realtime session orchestration behind an assistant boundary
-- durable retries and agency-scoped idempotent commands
-
-### Production access and operations
-
-- production identity provider
-- membership-based authorization
-- secret management
-- deployment and environment strategy
-- structured telemetry, alerting, and retention controls
-- billing and plan enforcement
-
-### Voice operations
-
-- pre-call consent and policy evaluation
-- outbound and inbound calling
-- Ava identity and agency disclosure enforcement
-- live transfer state machine
-- transcript redaction and retention
-- failure recovery and human escalation
+Provider work must not treat approval as execution and must preserve
+agency-scoped authorization, idempotency, audit, and explicit consent checks.

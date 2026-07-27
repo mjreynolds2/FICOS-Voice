@@ -1,5 +1,13 @@
 import "server-only";
-import { LeadStatus, Prisma, TaskStatus } from "@/generated/prisma/client";
+import {
+  ApprovalRequestStatus,
+  ExecutionQueueStatus,
+  HandoffStatus,
+  LeadStatus,
+  Prisma,
+  ReadinessStatus,
+  TaskStatus,
+} from "@/generated/prisma/client";
 import type { AgencyContext } from "@/lib/auth/agency-context";
 import { prisma } from "@/lib/prisma";
 
@@ -95,6 +103,9 @@ export async function getDashboardData(
     statusCounts,
     recentActivity,
     upcomingTasks,
+    pendingApprovals,
+    waitingHandoffs,
+    commandQueue,
   ] = await Promise.all([
     prisma.agency.findUniqueOrThrow({
       where: { id: context.agencyId },
@@ -141,8 +152,19 @@ export async function getDashboardData(
     prisma.lead.findMany({
       where: activeWhere,
       select: {
+        version: true,
         autoIntake: { select: { completionState: true } },
         homeIntake: { select: { completionState: true } },
+        decisionPlans: {
+          orderBy: { planVersion: "desc" },
+          take: 1,
+          select: {
+            id: true,
+            leadVersion: true,
+            readinessStatus: true,
+            readinessScore: true,
+          },
+        },
       },
     }),
     prisma.task.count({
@@ -182,6 +204,54 @@ export async function getDashboardData(
         assignee: { select: { name: true } },
       },
     }),
+    prisma.approvalRequest.findMany({
+      where: {
+        agencyId: context.agencyId,
+        status: ApprovalRequestStatus.PENDING,
+      },
+      orderBy: { createdAt: "asc" },
+      take: 6,
+      include: {
+        lead: {
+          select: { id: true, firstName: true, lastName: true },
+        },
+      },
+    }),
+    prisma.licensedAgentHandoff.findMany({
+      where: {
+        agencyId: context.agencyId,
+        status: HandoffStatus.WAITING,
+      },
+      orderBy: [{ urgency: "desc" }, { createdAt: "asc" }],
+      take: 6,
+      include: {
+        lead: {
+          select: { id: true, firstName: true, lastName: true },
+        },
+        assignedToUser: { select: { name: true } },
+      },
+    }),
+    prisma.agencyZoomExecutionQueueItem.findMany({
+      where: {
+        agencyId: context.agencyId,
+        status: {
+          in: [
+            ExecutionQueueStatus.QUEUED,
+            ExecutionQueueStatus.APPROVED,
+            ExecutionQueueStatus.RETRY_PENDING,
+            ExecutionQueueStatus.FAILED,
+          ],
+        },
+      },
+      orderBy: { createdAt: "asc" },
+      take: 6,
+      include: {
+        lead: {
+          select: { id: true, firstName: true, lastName: true },
+        },
+        plannedCommand: { select: { commandType: true } },
+      },
+    }),
   ]);
 
   const incompleteIntake = intakeStates.filter(
@@ -191,6 +261,18 @@ export async function getDashboardData(
       !lead.homeIntake ||
       lead.homeIntake.completionState !== "COMPLETE",
   ).length;
+  const stalePlans = intakeStates.filter((lead) => {
+    const latest = lead.decisionPlans[0];
+    return latest && latest.leadVersion !== lead.version;
+  }).length;
+  const readyToCall = intakeStates.filter((lead) => {
+    const latest = lead.decisionPlans[0];
+    return (
+      latest &&
+      latest.leadVersion === lead.version &&
+      latest.readinessStatus === ReadinessStatus.READY
+    );
+  }).length;
 
   return {
     agency,
@@ -199,12 +281,20 @@ export async function getDashboardData(
     statusCounts,
     recentActivity,
     upcomingTasks,
+    pendingApprovals,
+    waitingHandoffs,
+    commandQueue,
     metrics: {
       totalLeads,
       newLeads,
       callbackCount,
       incompleteIntake,
       quoteReady,
+      approvalsWaiting: pendingApprovals.length,
+      transferQueue: waitingHandoffs.length,
+      commandQueue: commandQueue.length,
+      stalePlans,
+      readyToCall,
     },
     pagination: {
       page,
@@ -248,6 +338,40 @@ export async function getLeadDetail(context: AgencyContext, leadId: string) {
           },
         },
       },
+      conversationWorkflows: {
+        orderBy: { createdAt: "desc" },
+        include: {
+          transitions: { orderBy: { occurredAt: "asc" } },
+        },
+      },
+      approvalRequests: {
+        orderBy: { createdAt: "desc" },
+        include: {
+          decisions: {
+            orderBy: { createdAt: "asc" },
+            include: { decidedByUser: true },
+          },
+          executionQueueItem: {
+            include: { plannedCommand: true },
+          },
+          plannedAgencyZoomCommand: true,
+          requestedByUser: true,
+        },
+      },
+      handoffs: {
+        orderBy: { createdAt: "desc" },
+        include: {
+          assignedToUser: true,
+          createdByUser: true,
+          decisionPlan: {
+            select: { id: true, planVersion: true },
+          },
+        },
+      },
+      conversationMemory: {
+        orderBy: { occurredAt: "desc" },
+        include: { capturedByUser: true },
+      },
       calls: {
         orderBy: { createdAt: "desc" },
         include: {
@@ -277,4 +401,18 @@ export async function getAgencyMembers(context: AgencyContext) {
     orderBy: { user: { name: "asc" } },
     include: { user: true },
   });
+}
+
+export async function getAvaOperatingConfiguration(context: AgencyContext) {
+  const [policies, transitionRules] = await Promise.all([
+    prisma.avaPolicy.findMany({
+      where: { agencyId: context.agencyId },
+      orderBy: [{ category: "asc" }, { stableKey: "asc" }, { version: "desc" }],
+    }),
+    prisma.conversationTransitionRule.findMany({
+      where: { agencyId: context.agencyId },
+      orderBy: [{ fromState: "asc" }, { toState: "asc" }],
+    }),
+  ]);
+  return { policies, transitionRules };
 }
