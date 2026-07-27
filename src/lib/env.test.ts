@@ -9,6 +9,7 @@ describe("server environment validation", () => {
         ENABLE_DEV_ACCESS_GATE: "true",
         DEV_ACCESS_CODE: "local-code",
         DEV_SESSION_SECRET: "12345678901234567890123456789012",
+        DEV_USER_EMAIL: "dev.owner@ficos.example",
       }),
     ).toMatchObject({
       DATABASE_URL: "file:./prisma/test.db",
@@ -23,6 +24,7 @@ describe("server environment validation", () => {
         ENABLE_DEV_ACCESS_GATE: "true",
         DEV_ACCESS_CODE: "local-code",
         DEV_SESSION_SECRET: "too-short",
+        DEV_USER_EMAIL: "dev.owner@ficos.example",
       }),
     ).toThrow();
   });

@@ -14,24 +14,23 @@ Status: implemented.
 6. Build the agency overview and lead detail experience.
 7. Document architecture, boundaries, and verification.
 
-## Recommended Milestone 2 — safe lead operations
+## Milestone 2 — Texas business operations
 
-Milestone 2 should remain provider-independent and focus on first-party workflow
+Status: implemented.
+
+Milestone 2 remains provider-independent and implements first-party workflow
 commands:
 
-1. Replace fixed agency selection with membership-derived agency context.
-2. Add a server-side command service with Zod input schemas.
-3. Add lead assignment and status-transition commands.
-4. Add structured auto/home intake update commands with explicit unknown
-   handling.
-5. Add append-only consent-recording and consent-withdrawal commands.
-6. Write audit events transactionally with every business mutation.
-7. Add optimistic concurrency or version checks to prevent stale overwrites.
-8. Add agency-scoped authorization tests and command idempotency tests.
-9. Add accessible forms, validation feedback, and read-after-write updates.
-10. Define import contracts for leads without connecting AgencyZoom yet.
+1. Membership-derived agency authorization for reads and writes.
+2. Zod-validated transactional command service.
+3. Lead lifecycle, assignment, status, contact, intake, callback, and consent
+   commands.
+4. Explicit known, unknown, skipped, and not-asked answer handling.
+5. Transactional audit and immutable timeline events.
+6. Optimistic version checks and duplicate detection.
+7. Accessible server-action forms and integration tests.
 
-Milestone 2 should not place calls. Calling should be a later milestone after
+Milestone 2 does not place calls. Calling should be a later milestone after
 consent evaluation, jurisdictional policy, provider error handling, transfer
 policy, Ava disclosure rules, and operational observability are specified.
 

@@ -1,123 +1,141 @@
 import {
+  Archive,
   ArrowRight,
-  CalendarCheck2,
-  CheckCircle2,
+  CalendarClock,
+  ChevronLeft,
   ChevronRight,
   CircleGauge,
-  Clock3,
   DatabaseZap,
+  ListFilter,
   PhoneCall,
+  Plus,
   Radio,
+  Search,
   ShieldCheck,
   Sparkles,
+  UserRoundCheck,
   UsersRound,
 } from "lucide-react";
 import Link from "next/link";
+import { LeadStatus } from "@/generated/prisma/client";
 import { StatusBadge } from "@/components/status-badge";
-import { getDashboardData } from "@/lib/data/dashboard";
+import { requireAgencyContext } from "@/lib/auth/agency-context";
+import { getDashboardData, type LeadListQuery } from "@/lib/data/dashboard";
 import { formatDate, initials, titleCaseEnum } from "@/lib/presentation";
 
 export const dynamic = "force-dynamic";
 
-export default async function DashboardPage() {
+type DashboardPageProps = {
+  searchParams: Promise<LeadListQuery>;
+};
+
+export default async function DashboardPage({
+  searchParams,
+}: DashboardPageProps) {
+  const context = await requireAgencyContext();
+  const query = await searchParams;
   const {
     agency,
-    agencies,
+    members,
     leads,
     statusCounts,
     recentActivity,
-    affirmativeConsentCount,
-  } = await getDashboardData();
-  const appointmentCount =
-    statusCounts.find((item) => item.status === "APPOINTMENT_SET")?._count
-      ._all ?? 0;
-  const partialIntakeCount = leads.filter(
-    (lead) =>
-      lead.autoIntake?.completionState === "PARTIAL" ||
-      lead.homeIntake?.completionState === "PARTIAL",
-  ).length;
+    upcomingTasks,
+    metrics,
+    pagination,
+  } = await getDashboardData(context, query);
 
   return (
-    <main className="mx-auto w-full max-w-[94rem] px-5 py-6 sm:px-7 sm:py-8 xl:px-10">
-      <div className="mb-8 flex flex-col justify-between gap-5 sm:flex-row sm:items-end">
+    <main className="mx-auto w-full max-w-[96rem] px-5 py-6 sm:px-7 sm:py-8 xl:px-10">
+      <div className="mb-8 flex flex-col justify-between gap-5 lg:flex-row lg:items-end">
         <div>
           <div className="mb-2 flex items-center gap-2">
-            <span className="eyebrow">Lead operations</span>
+            <span className="eyebrow">Texas business operations</span>
             <span className="size-1 rounded-full bg-[var(--accent)]" />
-            <span className="text-xs text-slate-500">Read-only milestone</span>
+            <span className="text-xs text-slate-500">Central Time</span>
           </div>
           <h1 className="text-[2rem] font-semibold tracking-[-0.045em] text-slate-900 sm:text-[2.35rem]">
-            Good afternoon, Morgan.
+            Lead operations
           </h1>
           <p className="mt-2 max-w-xl text-sm leading-6 text-slate-500">
-            A clear view of intake progress, permission status, and recent lead
-            activity.
+            Manage Texas prospects, callbacks, consent, assignments, and intake
+            progress from one agency-scoped workspace.
           </p>
         </div>
 
-        <div className="card flex min-w-64 items-center gap-3 rounded-2xl px-4 py-3">
-          <span className="grid size-9 place-items-center rounded-xl bg-emerald-50 text-[var(--brand)]">
-            <ShieldCheck className="size-[1.05rem]" />
-          </span>
-          <div className="min-w-0 flex-1">
-            <p className="eyebrow">Selected agency</p>
-            <p className="truncate text-sm font-semibold text-slate-800">
-              {agency.name}
-            </p>
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+          <div className="card flex min-w-64 items-center gap-3 rounded-2xl px-4 py-3">
+            <span className="grid size-9 place-items-center rounded-xl bg-emerald-50 text-[var(--brand)]">
+              <ShieldCheck className="size-[1.05rem]" />
+            </span>
+            <div className="min-w-0">
+              <p className="eyebrow">Authorized agency</p>
+              <p className="truncate text-sm font-semibold text-slate-800">
+                {agency.name}
+              </p>
+              <p className="text-[0.62rem] text-slate-400">
+                {context.userName} · {titleCaseEnum(context.role)}
+              </p>
+            </div>
           </div>
-          <span className="rounded-full bg-slate-100 px-2 py-1 text-[0.65rem] font-semibold text-slate-500">
-            {agencies.length} agencies
-          </span>
+          <Link href="/dashboard/leads/new" className="button-primary">
+            <Plus className="size-4" />
+            Create lead
+          </Link>
         </div>
       </div>
 
-      <section aria-label="Lead summary" className="metric-grid mb-4">
+      <section
+        aria-label="Texas lead metrics"
+        className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5"
+      >
         <MetricCard
           label="Total leads"
-          value={leads.length}
-          detail="In selected agency"
+          value={metrics.totalLeads}
+          detail="Active Texas prospects"
           icon={UsersRound}
           tone="green"
         />
         <MetricCard
-          label="Affirmed consent"
-          value={affirmativeConsentCount}
-          detail="Explicit records only"
-          icon={CheckCircle2}
+          label="New leads"
+          value={metrics.newLeads}
+          detail="Awaiting first action"
+          icon={Sparkles}
           tone="blue"
         />
         <MetricCard
-          label="Appointments"
-          value={appointmentCount}
-          detail="Current lead status"
-          icon={CalendarCheck2}
+          label="Callbacks"
+          value={metrics.callbackCount}
+          detail="Open callback tasks"
+          icon={CalendarClock}
           tone="amber"
         />
         <MetricCard
-          label="Partial intake"
-          value={partialIntakeCount}
-          detail="Needs more details"
+          label="Incomplete intake"
+          value={metrics.incompleteIntake}
+          detail="More details needed"
           icon={CircleGauge}
           tone="violet"
         />
+        <MetricCard
+          label="Quote ready"
+          value={metrics.quoteReady}
+          detail="Prepared for quoting"
+          icon={UserRoundCheck}
+          tone="cyan"
+        />
       </section>
 
-      <div className="dashboard-grid mb-4">
-        <section
-          id="leads"
-          className="card min-w-0 scroll-mt-6 overflow-hidden"
-        >
-          <div className="flex flex-col gap-4 border-b border-[var(--line)] px-5 py-5 sm:flex-row sm:items-end sm:justify-between">
+      <section id="leads" className="card mb-4 scroll-mt-6 overflow-hidden">
+        <div className="border-b border-[var(--line)] px-5 py-5 sm:px-6">
+          <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
             <div>
               <p className="eyebrow mb-1.5">Pipeline</p>
               <h2 className="text-lg font-semibold tracking-tight text-slate-900">
-                Active leads
+                Lead directory
               </h2>
             </div>
-            <div
-              aria-label="Lead status summary"
-              className="flex flex-wrap gap-1.5"
-            >
+            <div className="flex flex-wrap gap-1.5">
               {statusCounts.map((item) => (
                 <span
                   key={item.status}
@@ -129,29 +147,91 @@ export default async function DashboardPage() {
             </div>
           </div>
 
-          <div className="overflow-x-auto">
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Lead</th>
-                  <th>Status</th>
-                  <th>Consent</th>
-                  <th>Intake</th>
-                  <th>Added</th>
-                  <th>
-                    <span className="sr-only">Open</span>
-                  </th>
-                </tr>
-              </thead>
-              <tbody>
-                {leads.map((lead) => {
+          <form method="get" className="grid gap-2 md:grid-cols-6">
+            <label className="relative md:col-span-2">
+              <span className="sr-only">Search leads</span>
+              <Search className="pointer-events-none absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-slate-400" />
+              <input
+                name="q"
+                defaultValue={query.q}
+                placeholder="Search name, phone, or email"
+                className="form-control pl-9"
+              />
+            </label>
+            <FilterSelect
+              name="status"
+              label="All statuses"
+              defaultValue={query.status}
+              options={Object.values(LeadStatus).map((status) => ({
+                value: status,
+                label: titleCaseEnum(status),
+              }))}
+            />
+            <FilterSelect
+              name="assignee"
+              label="All assignments"
+              defaultValue={query.assignee}
+              options={[
+                { value: "unassigned", label: "Unassigned" },
+                ...members.map((membership) => ({
+                  value: membership.userId,
+                  label: membership.user.name,
+                })),
+              ]}
+            />
+            <FilterSelect
+              name="archive"
+              label="Active leads"
+              defaultValue={query.archive}
+              options={[
+                { value: "archived", label: "Archived leads" },
+                { value: "all", label: "Active + archived" },
+              ]}
+            />
+            <div className="flex gap-2">
+              <FilterSelect
+                name="sort"
+                label="Newest first"
+                defaultValue={query.sort}
+                options={[
+                  { value: "updated_desc", label: "Recently updated" },
+                  { value: "created_asc", label: "Oldest first" },
+                  { value: "name_asc", label: "Name A–Z" },
+                  { value: "callback_asc", label: "Callback soonest" },
+                ]}
+              />
+              <button
+                type="submit"
+                aria-label="Apply lead filters"
+                className="button-secondary px-3"
+              >
+                <ListFilter className="size-4" />
+              </button>
+            </div>
+          </form>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="data-table">
+            <thead>
+              <tr>
+                <th>Lead</th>
+                <th>Status</th>
+                <th>Assignment</th>
+                <th>Consent</th>
+                <th>Next action</th>
+                <th>Updated</th>
+                <th>
+                  <span className="sr-only">Open</span>
+                </th>
+              </tr>
+            </thead>
+            <tbody>
+              {leads.length ? (
+                leads.map((lead) => {
                   const primaryContact = lead.contacts[0];
                   const latestConsent = lead.consentRecords[0];
-                  const intakeStates = [
-                    lead.autoIntake?.completionState,
-                    lead.homeIntake?.completionState,
-                  ].filter(Boolean);
-
+                  const nextTask = lead.tasks[0];
                   return (
                     <tr key={lead.id}>
                       <td>
@@ -169,11 +249,21 @@ export default async function DashboardPage() {
                             <p className="mt-0.5 text-xs text-slate-500">
                               {primaryContact?.value ?? "No contact details"}
                             </p>
+                            {lead.archivedAt ? (
+                              <span className="mt-1 inline-flex items-center gap-1 text-[0.62rem] font-semibold text-slate-400">
+                                <Archive className="size-3" /> Archived
+                              </span>
+                            ) : null}
                           </div>
                         </div>
                       </td>
                       <td>
                         <StatusBadge status={lead.status} />
+                      </td>
+                      <td>
+                        <span className="text-xs text-slate-600">
+                          {lead.assignedTo?.name ?? "Unassigned"}
+                        </span>
                       </td>
                       <td>
                         {latestConsent ? (
@@ -187,30 +277,34 @@ export default async function DashboardPage() {
                           </div>
                         ) : (
                           <span className="text-xs text-slate-400">
-                            No record
+                            Unknown
                           </span>
                         )}
                       </td>
                       <td>
-                        <div className="flex items-center gap-1.5">
-                          {intakeStates.length ? (
-                            intakeStates.map((state, index) => (
-                              <span
-                                key={`${state}-${index}`}
-                                className="size-2 rounded-full bg-amber-400"
-                                title={titleCaseEnum(state ?? "")}
-                              />
-                            ))
-                          ) : (
-                            <span className="text-xs text-slate-400">
-                              Not started
-                            </span>
-                          )}
-                        </div>
+                        {nextTask ? (
+                          <div>
+                            <p className="text-xs font-medium text-slate-700">
+                              {nextTask.title}
+                            </p>
+                            <p className="mt-0.5 text-[0.66rem] text-slate-400">
+                              {formatDate(nextTask.dueAt, {
+                                month: "short",
+                                day: "numeric",
+                                hour: "numeric",
+                                minute: "2-digit",
+                              })}
+                            </p>
+                          </div>
+                        ) : (
+                          <span className="text-xs text-slate-400">
+                            No open task
+                          </span>
+                        )}
                       </td>
                       <td>
                         <span className="text-xs text-slate-500">
-                          {formatDate(lead.createdAt, {
+                          {formatDate(lead.updatedAt, {
                             month: "short",
                             day: "numeric",
                           })}
@@ -220,95 +314,169 @@ export default async function DashboardPage() {
                         <Link
                           href={`/dashboard/leads/${lead.id}`}
                           className="focus-ring grid size-8 place-items-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-700"
-                          aria-label={`View ${lead.firstName} ${lead.lastName}`}
+                          aria-label={`Manage ${lead.firstName} ${lead.lastName}`}
                         >
                           <ChevronRight className="size-4" />
                         </Link>
                       </td>
                     </tr>
                   );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </section>
+                })
+              ) : (
+                <tr>
+                  <td colSpan={7}>
+                    <div className="py-10 text-center">
+                      <p className="text-sm font-semibold text-slate-700">
+                        No leads match these filters
+                      </p>
+                      <p className="mt-1 text-xs text-slate-400">
+                        Adjust the filters or create a new Texas lead.
+                      </p>
+                    </div>
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
 
+        <div className="flex flex-col gap-3 border-t border-[var(--line)] px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <p className="text-xs text-slate-500">
+            {pagination.filteredCount} matching lead
+            {pagination.filteredCount === 1 ? "" : "s"} · Page {pagination.page}{" "}
+            of {pagination.pageCount}
+          </p>
+          <nav aria-label="Lead pagination" className="flex items-center gap-2">
+            <PaginationLink
+              query={query}
+              page={pagination.page - 1}
+              disabled={pagination.page <= 1}
+              label="Previous"
+              icon={ChevronLeft}
+            />
+            <PaginationLink
+              query={query}
+              page={pagination.page + 1}
+              disabled={pagination.page >= pagination.pageCount}
+              label="Next"
+              icon={ChevronRight}
+            />
+          </nav>
+        </div>
+      </section>
+
+      <div className="dashboard-grid mb-4">
         <section
           id="activity"
           className="card scroll-mt-6 px-5 py-5"
           aria-labelledby="recent-activity-title"
         >
-          <div className="mb-5 flex items-center justify-between">
-            <div>
-              <p className="eyebrow mb-1.5">Audit trail</p>
-              <h2
-                id="recent-activity-title"
-                className="text-lg font-semibold tracking-tight text-slate-900"
-              >
-                Recent activity
-              </h2>
-            </div>
-            <Clock3 className="size-4 text-slate-400" />
+          <div className="mb-5">
+            <p className="eyebrow mb-1.5">Immutable timeline</p>
+            <h2
+              id="recent-activity-title"
+              className="text-lg font-semibold tracking-tight text-slate-900"
+            >
+              Recent activity
+            </h2>
           </div>
-          <ol className="space-y-0">
-            {recentActivity.map((activity, index) => (
+          <ol className="grid gap-x-6 md:grid-cols-2">
+            {recentActivity.map((activity) => (
               <li
                 key={activity.id}
-                className="relative flex gap-3 pb-5 last:pb-0"
+                className="flex gap-3 border-b border-slate-100 py-3"
               >
-                {index < recentActivity.length - 1 ? (
-                  <span className="absolute top-5 bottom-0 left-[0.43rem] w-px bg-slate-200" />
-                ) : null}
-                <span className="relative mt-1.5 size-3.5 shrink-0 rounded-full border-[3px] border-white bg-[var(--accent)] shadow-[0_0_0_1px_#e2e5dc]" />
+                <span className="mt-1.5 size-2.5 shrink-0 rounded-full bg-[var(--accent)]" />
                 <div>
-                  <p className="text-xs leading-5 font-medium text-slate-700">
+                  <Link
+                    href={`/dashboard/leads/${activity.leadId}`}
+                    className="text-xs leading-5 font-medium text-slate-700 hover:text-[var(--brand)]"
+                  >
                     {activity.summary}
-                  </p>
-                  <p className="mt-1 text-[0.66rem] text-slate-400">
+                  </Link>
+                  <p className="mt-1 text-[0.64rem] text-slate-400">
                     {formatDate(activity.occurredAt, {
                       month: "short",
                       day: "numeric",
                       hour: "numeric",
                       minute: "2-digit",
-                    })}
-                    {activity.lead
-                      ? ` · ${activity.lead.firstName} ${activity.lead.lastName}`
-                      : ""}
+                    })}{" "}
+                    ·{" "}
+                    {activity.actorUser?.name ??
+                      titleCaseEnum(activity.actorType)}
                   </p>
                 </div>
               </li>
             ))}
           </ol>
         </section>
+
+        <section className="card px-5 py-5" aria-labelledby="tasks-title">
+          <div className="mb-5">
+            <p className="eyebrow mb-1.5">Central Time</p>
+            <h2
+              id="tasks-title"
+              className="text-lg font-semibold tracking-tight text-slate-900"
+            >
+              Upcoming tasks
+            </h2>
+          </div>
+          <ol className="space-y-3">
+            {upcomingTasks.length ? (
+              upcomingTasks.map((task) => (
+                <li
+                  key={task.id}
+                  className="rounded-xl border border-slate-200 bg-[#fbfcf9] p-3"
+                >
+                  <Link
+                    href={`/dashboard/leads/${task.leadId}`}
+                    className="text-xs font-semibold text-slate-700 hover:text-[var(--brand)]"
+                  >
+                    {task.title}
+                  </Link>
+                  <p className="mt-1 text-[0.65rem] text-slate-400">
+                    {task.lead.firstName} {task.lead.lastName} ·{" "}
+                    {formatDate(task.dueAt, {
+                      month: "short",
+                      day: "numeric",
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+                  </p>
+                </li>
+              ))
+            ) : (
+              <p className="text-xs text-slate-400">No upcoming tasks.</p>
+            )}
+          </ol>
+        </section>
       </div>
 
       <section id="integrations" className="card scroll-mt-6 p-5 sm:p-6">
-        <div className="mb-5 flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+        <div className="mb-5 flex items-end justify-between">
           <div>
-            <p className="eyebrow mb-1.5">Future workflow</p>
+            <p className="eyebrow mb-1.5">Deferred integrations</p>
             <h2 className="text-lg font-semibold tracking-tight text-slate-900">
-              Automation readiness
+              Future automation
             </h2>
           </div>
-          <p className="text-xs text-slate-400">
-            Placeholders · no connections active
-          </p>
+          <p className="text-xs text-slate-400">No connections active</p>
         </div>
         <div className="grid gap-3 md:grid-cols-3">
           <IntegrationCard
             icon={PhoneCall}
             name="Twilio"
-            purpose="Call transport and live transfer"
+            purpose="Calling remains deferred"
           />
           <IntegrationCard
             icon={Radio}
             name="OpenAI Realtime"
-            purpose="Ava voice conversations"
+            purpose="Voice conversations remain deferred"
           />
           <IntegrationCard
             icon={DatabaseZap}
             name="AgencyZoom"
-            purpose="Lead intake and CRM synchronization"
+            purpose="CRM synchronization remains deferred"
           />
         </div>
       </section>
@@ -329,13 +497,14 @@ function MetricCard({
   value: number;
   detail: string;
   icon: IconComponent;
-  tone: "green" | "blue" | "amber" | "violet";
+  tone: "green" | "blue" | "amber" | "violet" | "cyan";
 }) {
   const tones = {
     green: "bg-emerald-50 text-emerald-700",
     blue: "bg-blue-50 text-blue-700",
     amber: "bg-amber-50 text-amber-700",
     violet: "bg-violet-50 text-violet-700",
+    cyan: "bg-cyan-50 text-cyan-700",
   };
 
   return (
@@ -357,6 +526,75 @@ function MetricCard({
   );
 }
 
+function FilterSelect({
+  name,
+  label,
+  defaultValue,
+  options,
+}: {
+  name: string;
+  label: string;
+  defaultValue?: string;
+  options: { value: string; label: string }[];
+}) {
+  return (
+    <label className="min-w-0">
+      <span className="sr-only">{label}</span>
+      <select
+        name={name}
+        defaultValue={defaultValue ?? ""}
+        className="form-control"
+      >
+        <option value="">{label}</option>
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function PaginationLink({
+  query,
+  page,
+  disabled,
+  label,
+  icon: Icon,
+}: {
+  query: LeadListQuery;
+  page: number;
+  disabled: boolean;
+  label: string;
+  icon: IconComponent;
+}) {
+  const params = new URLSearchParams();
+  Object.entries(query).forEach(([key, value]) => {
+    if (value && key !== "page") params.set(key, value);
+  });
+  params.set("page", String(page));
+
+  if (disabled) {
+    return (
+      <span className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-xs text-slate-300">
+        <Icon className="size-3.5" />
+        {label}
+      </span>
+    );
+  }
+
+  return (
+    <Link
+      href={`/dashboard?${params.toString()}`}
+      className="focus-ring inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-50"
+    >
+      <Icon className="size-3.5" />
+      {label}
+    </Link>
+  );
+}
+
 function IntegrationCard({
   icon: Icon,
   name,
@@ -372,15 +610,9 @@ function IntegrationCard({
         <Icon className="size-[1.05rem]" />
       </span>
       <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <h3 className="text-sm font-semibold text-slate-800">{name}</h3>
-          <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[0.58rem] font-bold tracking-wide text-slate-500 uppercase">
-            Planned
-          </span>
-        </div>
+        <h3 className="text-sm font-semibold text-slate-800">{name}</h3>
         <p className="mt-1 text-[0.68rem] text-slate-500">{purpose}</p>
       </div>
-      <Sparkles className="size-3.5 text-[var(--accent)]" />
     </article>
   );
 }

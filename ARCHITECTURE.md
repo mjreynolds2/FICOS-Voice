@@ -14,9 +14,9 @@ Lead source
   → Agency owner
 ```
 
-Milestone 1 implements only the FICOS browser application and its local data
-foundation. The three external-system boundaries are represented as explicit
-placeholders, not adapters or mock network clients.
+Milestone 2 implements Texas business operations inside the FICOS browser
+application. The three external-system boundaries remain explicit placeholders,
+not adapters or mock network clients.
 
 ## Application boundaries
 
@@ -25,30 +25,48 @@ Next.js App Router
 ├── public sign-in page
 ├── development session endpoint
 └── protected dashboard layout
-    ├── agency overview
-    └── lead detail
-        ├── contacts and consent history
-        ├── auto and home intake
-        ├── call-history placeholder
-        └── audit history
+    ├── Texas operations dashboard
+    ├── lead directory, search, filters, sorting, and pagination
+    ├── create and edit lead pages
+    └── lead operations
+        ├── assignment, status, callbacks, archive, and restore
+        ├── append-only consent
+        ├── contacts, drivers, vehicles, and Texas home intake
+        ├── immutable timeline and audit history
+        └── call-history placeholder
 
 Server-only application layer
-├── development access policy
-├── environment validation
+├── development access policy and configured development actor
+├── membership-derived agency authorization
 ├── agency-scoped read queries
+├── Zod command schemas
+├── transactional command/service layer
 └── Prisma client lifecycle
 
 Prisma + SQLite
 ├── tenant, user, and membership data
 ├── leads and structured intake
-├── explicit consent history
+├── explicit consent and answer-state history
+├── callback tasks and immutable timeline events
 ├── call, event, and transcript history
-└── audit and idempotency records
+└── immutable audit and idempotency records
 ```
 
-Server components perform read queries directly through small server-only data
-modules. There is no client-side authoritative state and no Milestone 2 command
-layer yet.
+Server components perform agency-scoped reads through small server-only data
+modules. Native server-action forms call a single command/service layer. Route
+handlers and UI components contain no database write logic.
+
+## Texas-only scope
+
+Texas is a product invariant, not a configurable tenant preference:
+
+- operational timezone is `America/Chicago`
+- home property state is written as `TX`
+- known driver license state is written as `TX`
+- lead and property county fields use Texas county terminology
+- forms do not expose state selection
+
+Nationwide or multi-state abstractions are intentionally out of scope.
 
 ## Tenant and authorization foundation
 
@@ -56,10 +74,11 @@ layer yet.
 owner, admin, or member roles. Leads, consent records, calls, audit events, and
 idempotency records all carry an agency relationship.
 
-The current dashboard deliberately selects the seeded Summit Shield agency.
-Every lead detail query also constrains the lead to that agency. A future
-production authorization service must derive agency access from the authenticated
-principal and enforce the tenant boundary on every query and command.
+The development session maps to a configured development user. The application
+derives agency context from that user's `AgencyMembership`. Every read includes
+the agency identifier, and every command re-checks membership inside its
+database transaction. Assignment targets must also be members of the same
+agency. Tests exercise both actor and target cross-agency denial.
 
 ## Development access gate
 
@@ -72,8 +91,25 @@ The access implementation is isolated under `src/lib/auth`:
 4. The entire mechanism is unavailable when `NODE_ENV` is `production`.
 
 This mechanism is a convenience for local development only. It is not
-production authentication, does not establish a user identity, and does not
-provide tenant authorization.
+production authentication. For Milestone 2, the configured development email
+establishes the local actor used to resolve real membership authorization.
+
+## Command and transaction boundary
+
+All application writes live in `src/lib/commands/lead-service.ts` and follow the
+same transaction:
+
+1. validate input with a Zod command schema
+2. verify actor membership for the agency
+3. verify the target lead belongs to that agency
+4. apply the business mutation
+5. append a reconstructable `AuditEvent`
+6. append an immutable `TimelineEvent`
+
+Profile edits use a version predicate to prevent stale overwrites. Create and
+contact commands normalize phone/email values and reject practical active-lead
+duplicates. Seed setup is the only direct-write exception; it resets fictional
+local data and reinstalls immutable database triggers.
 
 ## Data design
 
@@ -92,13 +128,10 @@ provide tenant authorization.
 - `AutoIntake` and `HomeIntake` are optional one-to-one lead extensions.
 - `Driver` and `Vehicle` are normalized children of `AutoIntake`.
 
-Optional answers distinguish two conditions:
-
-- incomplete: nullable value with its unknown marker set to `false`
-- explicitly unknown: nullable value with its unknown marker set to `true`
-
-This prevents “not yet collected” from being collapsed into “the lead does not
-know.”
+Intake values pair nullable data with an `AnswerState`: `KNOWN`, `UNKNOWN`,
+`SKIPPED`, or `NOT_ASKED`. Legacy Milestone 1 unknown flags remain during this
+migration for compatibility, but Milestone 2 commands and forms use the explicit
+state fields.
 
 ### Voice and integration readiness
 
@@ -109,20 +142,20 @@ know.”
 - `IdempotencyRecord` provides an agency-scoped command key, request hash,
   execution status, and retained response.
 
-These models support later integrations but no provider is invoked in Milestone 1.
+These models support later integrations but no provider is invoked in Milestone 2.
 
 ### Audit
 
-`AuditEvent` records agency, optional lead and user, actor type, event type,
-entity reference, human-readable summary, optional metadata, and occurrence
-time. Both human and AI actors are representable. Application commands in later
-milestones should create business changes and their audit events in one
+`AuditEvent` records agency, lead, actor, entity reference, summary, and
+before/after metadata. `TimelineEvent` provides the immutable business-facing
+history. SQLite triggers reject update and delete operations for both tables.
+Commands create the business mutation, audit event, and timeline event in one
 transaction.
 
 ## Consent invariant
 
 Contact information never establishes permission. A phone number can exist while
-phone consent is denied, unknown, withdrawn, or absent. Any future communication
+phone consent is denied, unknown, revoked, or absent. Any future communication
 command must evaluate the latest applicable consent record for its specific
 contact method before dispatch.
 
@@ -140,7 +173,6 @@ history only and does not constitute a calling implementation.
 
 ## Deferred architecture
 
-Milestone 2 should add a server-side command layer, transactional audit writes,
-optimistic concurrency, tenant authorization checks, and Zod command schemas.
-Provider adapters, queues, calling, and CRM sync should remain deferred until
-their security, compliance, retry, and observability policies are designed.
+Provider adapters, queues, calling, production identity, payment systems, and
+CRM sync remain deferred until their security, compliance, retry, and
+observability policies are designed.

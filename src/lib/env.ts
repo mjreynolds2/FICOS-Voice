@@ -7,6 +7,7 @@ const serverEnvSchema = z.object({
     .transform((value) => value === "true"),
   DEV_ACCESS_CODE: z.string().min(8),
   DEV_SESSION_SECRET: z.string().min(32),
+  DEV_USER_EMAIL: z.email(),
 });
 
 export type ServerEnv = z.infer<typeof serverEnvSchema>;

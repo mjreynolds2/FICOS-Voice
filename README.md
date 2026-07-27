@@ -1,21 +1,26 @@
 # FICOS Voice
 
-FICOS Voice is a browser-first platform for AI-powered insurance lead intake and
-voice automation. Milestone 1 establishes a local, read-only application and
-data foundation. It does **not** place calls or connect to external services.
+FICOS Voice is a browser-first business operations platform for Texas insurance
+agencies. Milestone 2 provides agency-authorized lead management, intake,
+consent, callbacks, immutable timelines, and audit history. It does **not** place
+calls or connect to external services.
 
 The future assistant identity is **Ava by FICOS**. Ava must never claim to be
 human. When acting for an agency, she must truthfully identify herself as an AI
 assistant and name the agency relationship.
 
-## Milestone 1 at a glance
+## Milestone 2 at a glance
 
 - Next.js App Router application with TypeScript and Tailwind CSS
 - Prisma 7 data layer with a local SQLite database
-- Multi-agency ownership and membership model
-- Leads, contacts, explicit consent history, structured auto/home intake,
-  drivers, vehicles, call records, transcripts, audit events, and idempotency
-- Read-only agency dashboard and individual lead detail pages
+- Agency ownership, membership authorization, and strict tenant scoping
+- Create, edit, assign, archive, restore, search, filter, sort, and paginate leads
+- Append-only granted, denied, revoked, and unknown consent records
+- Editable Texas contact, driver, vehicle, and home intake information
+- Known, unknown, skipped, and not-asked answer states
+- Callback tasks, quote-ready state, immutable business timeline, and audit log
+- Transactional command/service layer for every application write
+- Operational dashboard and individual lead management pages
 - Clearly labeled development-only access gate
 - Fictional development seed data
 - Zod environment validation, Vitest, ESLint, and Prettier
@@ -33,7 +38,7 @@ Install and prepare the project:
 npm install
 cp .env.example .env
 npm run prisma:generate
-npm run db:migrate -- --name initial
+npm run db:migrate:deploy
 npm run db:seed
 npm run dev
 ```
@@ -77,14 +82,23 @@ DATABASE_URL="file:./prisma/dev.db"
 ENABLE_DEV_ACCESS_GATE="true"
 DEV_ACCESS_CODE="replace-with-a-local-development-code"
 DEV_SESSION_SECRET="replace-with-at-least-32-random-characters"
+DEV_USER_EMAIL="dev.owner@ficos.example"
 ```
 
 `.env` and the SQLite development database are ignored by Git. The checked-in
 `.env.example` contains no real credentials.
 
+## Texas-only business rules
+
+- Agency timezone and operational date handling use `America/Chicago`.
+- Property intake is fixed to Texas; there is no state selector.
+- Driver license state is Texas when the answer is known.
+- County fields use Texas county terminology.
+- Multi-state abstractions are intentionally not provided.
+
 ## Product boundaries
 
-Milestone 1 contains placeholders only for Twilio, OpenAI Realtime, and
+Milestone 2 continues to use placeholders only for Twilio, OpenAI Realtime, and
 AgencyZoom. It excludes:
 
 - outbound and inbound calling
@@ -93,8 +107,7 @@ AgencyZoom. It excludes:
 - CRM synchronization
 - production authentication
 - deployment infrastructure
-- billing
-- lead-editing or Milestone 2 commands
+- payment systems
 
 See [ARCHITECTURE.md](./ARCHITECTURE.md),
 [IMPLEMENTATION_PLAN.md](./IMPLEMENTATION_PLAN.md), and

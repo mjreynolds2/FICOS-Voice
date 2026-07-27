@@ -64,6 +64,81 @@ input {
   box-shadow: 0 14px 40px rgba(25, 47, 38, 0.045);
 }
 
+.form-label {
+  display: block;
+  margin-bottom: 0.45rem;
+  color: #475569;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+
+.form-control {
+  width: 100%;
+  min-height: 2.7rem;
+  border: 1px solid #d9ded8;
+  border-radius: 0.75rem;
+  background: white;
+  padding: 0.68rem 0.8rem;
+  color: #1e293b;
+  font-size: 0.78rem;
+  box-shadow: 0 1px 2px rgba(25, 47, 38, 0.03);
+}
+
+.form-control:focus {
+  border-color: #6c9c86;
+  outline: 3px solid rgba(24, 75, 58, 0.1);
+  outline-offset: 1px;
+}
+
+.button-primary,
+.button-secondary,
+.button-danger {
+  display: inline-flex;
+  min-height: 2.55rem;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border-radius: 0.75rem;
+  padding: 0.65rem 1rem;
+  font-size: 0.75rem;
+  font-weight: 700;
+  transition:
+    background 150ms ease,
+    border-color 150ms ease,
+    color 150ms ease;
+}
+
+.button-primary {
+  border: 1px solid var(--brand);
+  background: var(--brand);
+  color: white;
+}
+
+.button-primary:hover {
+  background: var(--brand-strong);
+}
+
+.button-secondary {
+  border: 1px solid #d9ded8;
+  background: white;
+  color: #475569;
+}
+
+.button-secondary:hover {
+  border-color: #b9c3bc;
+  background: #f8faf7;
+}
+
+.button-danger {
+  border: 1px solid #fecaca;
+  background: #fff;
+  color: #b91c1c;
+}
+
+.button-danger:hover {
+  background: #fef2f2;
+}
+
 .eyebrow {
   color: #718078;
   font-size: 0.69rem;
