@@ -5,13 +5,17 @@ import {
   ChevronLeft,
   ChevronRight,
   CircleGauge,
+  ClipboardCheck,
   DatabaseZap,
+  GitBranch,
   ListFilter,
+  ListRestart,
   PhoneCall,
   Plus,
   Radio,
   Search,
   ShieldCheck,
+  ShieldAlert,
   Sparkles,
   UserRoundCheck,
   UsersRound,
@@ -41,6 +45,9 @@ export default async function DashboardPage({
     statusCounts,
     recentActivity,
     upcomingTasks,
+    pendingApprovals,
+    waitingHandoffs,
+    commandQueue,
     metrics,
     pagination,
   } = await getDashboardData(context, query);
@@ -124,6 +131,105 @@ export default async function DashboardPage({
           icon={UserRoundCheck}
           tone="cyan"
         />
+      </section>
+
+      <section
+        aria-label="Ava operating queues"
+        className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-5"
+      >
+        <MetricCard
+          label="Approvals waiting"
+          value={metrics.approvalsWaiting}
+          detail="Human decisions required"
+          icon={ClipboardCheck}
+          tone="amber"
+        />
+        <MetricCard
+          label="Transfer queue"
+          value={metrics.transferQueue}
+          detail="Structured licensed handoffs"
+          icon={UserRoundCheck}
+          tone="violet"
+        />
+        <MetricCard
+          label="Command queue"
+          value={metrics.commandQueue}
+          detail="Local AgencyZoom plans only"
+          icon={ListRestart}
+          tone="blue"
+        />
+        <MetricCard
+          label="Stale plans"
+          value={metrics.stalePlans}
+          detail="Lead data changed after plan"
+          icon={ShieldAlert}
+          tone="amber"
+        />
+        <MetricCard
+          label="Ready to call"
+          value={metrics.readyToCall}
+          detail="Current deterministic plans"
+          icon={PhoneCall}
+          tone="green"
+        />
+      </section>
+
+      <section
+        className="card mb-4 overflow-hidden"
+        aria-labelledby="ava-ops-title"
+      >
+        <div className="border-b border-[var(--line)] px-5 py-5 sm:px-6">
+          <p className="eyebrow mb-1.5">Ava operating framework</p>
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between">
+            <h2
+              id="ava-ops-title"
+              className="text-lg font-semibold tracking-tight text-slate-900"
+            >
+              Human-controlled operating queues
+            </h2>
+            <p className="text-xs text-slate-400">
+              Local records only · no calls or CRM requests executed
+            </p>
+          </div>
+        </div>
+        <div className="grid divide-y divide-slate-100 lg:grid-cols-3 lg:divide-x lg:divide-y-0">
+          <OperationQueue
+            title="Pending approvals"
+            icon={ClipboardCheck}
+            empty="No approvals are waiting."
+            items={pendingApprovals.map((approval) => ({
+              id: approval.id,
+              leadId: approval.lead.id,
+              title: titleCaseEnum(approval.type),
+              detail: `${approval.lead.firstName} ${approval.lead.lastName}`,
+              status: titleCaseEnum(approval.status),
+            }))}
+          />
+          <OperationQueue
+            title="Licensed handoffs"
+            icon={GitBranch}
+            empty="No structured handoffs are waiting."
+            items={waitingHandoffs.map((handoff) => ({
+              id: handoff.id,
+              leadId: handoff.lead.id,
+              title: handoff.reason,
+              detail: `${handoff.lead.firstName} ${handoff.lead.lastName} · ${handoff.assignedToUser?.name ?? "Unassigned"}`,
+              status: titleCaseEnum(handoff.urgency),
+            }))}
+          />
+          <OperationQueue
+            title="AgencyZoom queue"
+            icon={ListRestart}
+            empty="No local commands are queued."
+            items={commandQueue.map((item) => ({
+              id: item.id,
+              leadId: item.lead.id,
+              title: titleCaseEnum(item.plannedCommand.commandType),
+              detail: `${item.lead.firstName} ${item.lead.lastName}`,
+              status: titleCaseEnum(item.status),
+            }))}
+          />
+        </div>
       </section>
 
       <section id="leads" className="card mb-4 scroll-mt-6 overflow-hidden">
@@ -613,6 +719,61 @@ function IntegrationCard({
         <h3 className="text-sm font-semibold text-slate-800">{name}</h3>
         <p className="mt-1 text-[0.68rem] text-slate-500">{purpose}</p>
       </div>
+    </article>
+  );
+}
+
+function OperationQueue({
+  title,
+  icon: Icon,
+  empty,
+  items,
+}: {
+  title: string;
+  icon: IconComponent;
+  empty: string;
+  items: Array<{
+    id: string;
+    leadId: string;
+    title: string;
+    detail: string;
+    status: string;
+  }>;
+}) {
+  return (
+    <article className="p-5 sm:p-6">
+      <div className="mb-4 flex items-center gap-2">
+        <span className="grid size-8 place-items-center rounded-lg bg-emerald-50 text-[var(--brand)]">
+          <Icon className="size-4" />
+        </span>
+        <h3 className="text-sm font-semibold text-slate-800">{title}</h3>
+      </div>
+      {items.length ? (
+        <ol className="space-y-2">
+          {items.map((item) => (
+            <li key={item.id}>
+              <Link
+                href={`/dashboard/leads/${item.leadId}#ava-operating-framework`}
+                className="focus-ring block rounded-xl border border-slate-200 bg-[#fbfcf9] p-3 hover:border-emerald-200"
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <p className="line-clamp-2 text-xs font-semibold text-slate-700">
+                    {item.title}
+                  </p>
+                  <span className="shrink-0 rounded-full bg-white px-2 py-0.5 text-[0.58rem] font-bold tracking-wide text-slate-500 ring-1 ring-slate-200">
+                    {item.status}
+                  </span>
+                </div>
+                <p className="mt-1 text-[0.65rem] text-slate-400">
+                  {item.detail}
+                </p>
+              </Link>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="text-xs text-slate-400">{empty}</p>
+      )}
     </article>
   );
 }

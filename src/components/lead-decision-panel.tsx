@@ -358,7 +358,7 @@ function DecisionPlanDetail({
         >
           <div className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-[0.67rem] leading-5 text-amber-900">
             Recommended only. Nothing is approved, executable through an
-            integration, or executed in Milestone 3.
+            integration, or executed by the Milestone 4 local queue.
           </div>
           <div className="mt-3 space-y-2">
             {plan.plannedAgencyZoomCommands.map((command) => (

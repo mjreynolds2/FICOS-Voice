@@ -1,275 +1,195 @@
 # FICOS Voice architecture
 
-## Product direction
+## Product boundary
 
-The eventual workflow is:
+The eventual direction remains:
 
 ```text
-Lead source
-  → AgencyZoom
-  → FICOS middleware
-  → Twilio
-  → OpenAI Realtime
-  → AgencyZoom
-  → Agency owner
+Lead source → AgencyZoom → FICOS middleware → Twilio
+            → OpenAI Realtime → AgencyZoom → agency owner
 ```
 
-Milestone 3 implements a deterministic Texas planning layer inside the FICOS
-browser application. External-system boundaries remain explicit data contracts
-and recommendations, not adapters, network clients, or simulated integrations.
+Milestone 4 implements only the local FICOS operating framework. External
+systems are represented by plans and lifecycle records, not provider adapters,
+network clients, or simulated success.
 
-## Application boundaries
+## Application layers
 
 ```text
 Next.js App Router
-├── public sign-in page
-├── development session endpoint
-└── protected dashboard layout
-    ├── Texas operations dashboard
-    ├── lead directory, search, filters, sorting, and pagination
-    ├── create and edit lead pages
-    └── lead operations
-        ├── assignment, status, callbacks, archive, and restore
-        ├── append-only consent
-        ├── contacts, drivers, vehicles, and Texas home intake
-        ├── deterministic decision-plan generation and history
-        ├── readiness, questions, call flow, and AgencyZoom recommendations
-        ├── immutable timeline and audit history
-        └── call-history placeholder
+├── development-only sign-in
+└── protected, agency-scoped dashboard
+    ├── Texas lead operations
+    ├── deterministic call plans
+    ├── Ava workflow and memory
+    ├── human approvals
+    ├── licensed-agent handoffs
+    └── local AgencyZoom queue visibility
 
 Server-only application layer
-├── development access policy and configured development actor
-├── membership-derived agency authorization
-├── agency-scoped read queries
+├── development session and agency membership context
+├── agency-scoped reads
 ├── Zod command schemas
-├── transactional command/service layer
-├── versioned Texas rules and deterministic decision engine
-├── AgencyZoom command planner with no execution capability
-└── Prisma client lifecycle
+├── transactional lead commands
+├── deterministic Texas decision engine
+├── Ava operating commands
+└── pure state-machine validators
 
 Prisma + SQLite
-├── tenant, user, and membership data
-├── leads and structured intake
-├── explicit consent and answer-state history
-├── callback tasks and immutable timeline events
-├── AgencyZoom source metadata and versioned prompt assets
-├── immutable decision plans and planned CRM commands
-├── call, event, and transcript history
-└── immutable audit and idempotency records
+├── tenant, user, lead, consent, intake, task, audit, and timeline data
+├── immutable decision plans and planned AgencyZoom commands
+├── versioned Ava policies and transition rules
+├── conversation workflows and immutable transitions
+├── approval requests and immutable decisions
+├── local execution queue
+├── structured licensed-agent handoffs
+└── append-only conversation memory
 ```
 
-Server components perform agency-scoped reads through small server-only data
-modules. Native server-action forms call a single command/service layer. Route
-handlers and UI components contain no database write logic.
+UI components contain no database writes. Native server-action forms call the
+command/service layer. Every business operation checks membership and target
+agency inside its transaction before mutation.
 
-## Texas-only scope
+## Ava policy registry
 
-Texas is a product invariant, not a configurable tenant preference:
+`AvaPolicy` is agency-scoped and versioned by `(agencyId, stableKey, version)`.
+It contains:
 
-- operational timezone is `America/Chicago`
-- home property state is written as `TX`
-- known driver license state is written as `TX`
-- lead and property county fields use Texas county terminology
-- forms do not expose state selection
+- `category`
+- `enabled`
+- `effectiveDate`
+- `description`
+- JSON `configuration`
+- `status`: Draft, Active, or Retired
+- optional supersession relationship
 
-Nationwide or multi-state abstractions are intentionally out of scope.
+The categories cover identity, greeting strategy, conversation, escalation,
+transfer, callback, objection, compliance, conversation goal, and success
+metric. The registry is deliberately content-neutral. Milestone 4 seeds only
+the previously established Ava identity constraints as active. Every other
+category is a disabled, unconfigured draft.
 
-## Tenant and authorization foundation
+Policy presence does not imply automatic execution. A future policy resolver
+must define conflict handling, precedence, activation review, and runtime
+evaluation before behavior can consume these records.
 
-`Agency` is the tenant boundary. `AgencyMembership` joins users to agencies with
-owner, admin, or member roles. Leads, consent records, calls, audit events, and
-idempotency records all carry an agency relationship.
+## Deterministic conversation state machine
 
-The development session maps to a configured development user. The application
-derives agency context from that user's `AgencyMembership`. Every read includes
-the agency identifier, and every command re-checks membership inside its
-database transaction. Assignment targets must also be members of the same
-agency. Tests exercise both actor and target cross-agency denial.
+`ConversationTransitionRule` stores versioned, effective-dated technical edges
+between:
 
-## Development access gate
+- New
+- Awaiting Contact
+- Greeting
+- Product Confirmation
+- Consent Review
+- Auto Intake
+- Home Intake
+- Bundle Discussion
+- Quote Preparation
+- Human Transfer
+- Callback Scheduled
+- Completed
+- Closed
+- Do Not Contact
 
-The access implementation is isolated under `src/lib/auth`:
+The pure engine selects only enabled, active, effective rules for the current
+state, chooses the newest version per stable key, and deterministically orders
+the result. The command rejects an absent edge, checks an optimistic workflow
+version, updates the workflow, appends an immutable transition, and appends
+audit and timeline records in one transaction.
 
-1. The sign-in endpoint compares the submitted development code on the server.
-2. It writes an HTTP-only, same-site cookie containing a deterministic HMAC,
-   not the code itself.
-3. The protected dashboard layout validates the cookie before rendering.
-4. The entire mechanism is unavailable when `NODE_ENV` is `production`.
+Transition rules describe possible technical paths only. They do not decide
+when a path is appropriate, what Ava says, or any legal/compliance requirement.
 
-This mechanism is a convenience for local development only. It is not
-production authentication. For Milestone 2, the configured development email
-establishes the local actor used to resolve real membership authorization.
+`ConversationStateTransition` has SQLite update/delete prevention triggers.
+Terminal states mark a workflow completed or closed; prior transition history
+remains immutable.
 
-## Command and transaction boundary
+## Human approval framework
 
-All application writes live in `src/lib/commands`. Lead operations use
-`lead-service.ts`; decision-plan generation uses `decision-plan-service.ts`.
-Both follow the same transaction boundary:
+`ApprovalRequest` targets a decision plan, planned AgencyZoom command,
+conversation workflow, or applicable combination. Supported request types are:
 
-1. validate input with a Zod command schema
-2. verify actor membership for the agency
-3. verify the target lead belongs to that agency
-4. apply the business mutation
-5. append a reconstructable `AuditEvent`
-6. append an immutable `TimelineEvent`
+- AgencyZoom command execution
+- call-plan review
+- human override
 
-Decision-plan generation additionally loads one authorized lead snapshot,
-executes the pure decision engine, inserts the next immutable plan version and
-its planned AgencyZoom commands, and records generation/supersession history.
+`ApprovalDecision` is append-only and records the prior/resulting status,
+decision type, reason, actor, and time. Commands support approve, explicit
+override approval, reject, cancel, and resubmit. Resubmission creates a new
+pending request and supersedes the earlier record instead of rewriting it.
 
-Profile edits use a version predicate to prevent stale overwrites. Create and
-contact commands normalize phone/email values and reject practical active-lead
-duplicates. Seed setup is the only direct-write exception; it resets fictional
-local data and reinstalls immutable database triggers.
+Human overrides require the explicit `APPROVE_OVERRIDE` decision. Every request
+and decision creates audit and timeline history. SQLite triggers prevent update
+or delete of approval decisions.
 
-## Data design
+## Local AgencyZoom execution queue
 
-### Identity and tenancy
+An AgencyZoom execution approval request creates one
+`AgencyZoomExecutionQueueItem` with:
 
-- `User`
-- `Agency`
-- `AgencyMembership`
+- planned command and approval references
+- local payload snapshot
+- deterministic idempotency key
+- status, attempt count, timestamps, retry time, and last error
 
-### Lead and intake
+The pure queue state machine allows:
 
-- `Lead` stores agency, assignment, workflow status, source, and timestamps.
-- `LeadContact` stores contact points without implying consent.
-- `ConsentRecord` is an append-only history with method, explicit status,
-  source, actor, and capture time.
-- `AutoIntake` and `HomeIntake` are optional one-to-one lead extensions.
-- `Driver` and `Vehicle` are normalized children of `AutoIntake`.
-- `Lead.explicitProductType` records an explicit FICOS product signal without
-  forcing the classifier to ignore other evidence.
-- Texas auto garaging and home ownership, construction, and requested-effective
-  fields are modeled intentionally for current decision planning.
+```text
+Queued → Approved → Executing → Completed
+   │          │          └──→ Failed → Retry Pending → Queued
+   └──────────┴────────────────────────────────────────→ Cancelled
+```
 
-Intake values pair nullable data with an `AnswerState`: `KNOWN`, `UNKNOWN`,
-`SKIPPED`, or `NOT_ASKED`. Legacy Milestone 1 unknown flags remain during this
-migration for compatibility, but Milestone 2 commands and forms use the explicit
-state fields.
+These are technical persistence states for a future adapter. The current UI
+permits request, approval, rejection, and cancellation only. It exposes no
+execute action. The queue payload and every queue audit event explicitly record
+that no external request was sent.
 
-### Decision planning
+## Licensed-agent handoff
 
-- `AgencyZoomLeadProfile` stores only future synchronization identifiers and
-  decision-relevant source, vendor, pipeline, stage, status, assignment, tags,
-  custom fields, import metadata, raw product value, synchronization time, and
-  external record version.
-- `PromptAsset` stores stable key, version, status, content, category, product
-  context, Texas-only marker, activation time, and optional supersession.
-- `DecisionPlan` stores a complete immutable JSON snapshot plus queryable
-  classification, readiness, consent, product, plan-version, rule-version, and
-  lead-version fields.
-- `PlannedAgencyZoomCommand` records reason, required inputs, known values,
-  missing inputs, readiness, deterministic idempotency basis, timing, approval
-  requirement, and lifecycle state.
+`LicensedAgentHandoff` persists reason, urgency, summary, completed intake,
+missing information, customer preferences, planned AgencyZoom actions,
+decision-plan/workflow references, status, and optional agency-member
+assignment. The command derives structured snapshots from current lead,
+decision-plan, and memory data.
 
-SQLite triggers reject update and delete operations for `DecisionPlan`.
-Generating a plan inserts the next `(leadId, planVersion)` and links it to the
-prior version. A plan is stale whenever its saved `leadVersion` differs from the
-current `Lead.version`.
+Creating a handoff records a local work item only. It does not transfer a call
+or contact licensed staff.
 
-### Voice and integration readiness
+## Conversation memory
 
-- `Call` stores direction, state, outcome, actor, timing, transfer fields, and
-  CRM sync state.
-- `CallEvent` stores ordered lifecycle events and optional provider metadata.
-- `TranscriptEntry` stores speaker-attributed, ordered transcript segments.
-- `IdempotencyRecord` provides an agency-scoped command key, request hash,
-  execution status, and retained response.
+`ConversationMemoryEntry` is an append-only agency and lead record for:
 
-These models support later integrations but no provider is invoked in Milestone 3.
+- customer preferences
+- previous objections
+- callback requests
+- communication preferences
+- discussion history
+- unresolved questions
 
-### Audit
+Each entry stores a category, summary, JSON details, source, human actor, and
+time. Existing entries are never overwritten; SQLite triggers reject update or
+delete. Memory is not sent to an AI model.
 
-`AuditEvent` records agency, lead, actor, entity reference, summary, and
-before/after metadata. `TimelineEvent` provides the immutable business-facing
-history. SQLite triggers reject update and delete operations for both tables.
-Commands create the business mutation, audit event, and timeline event in one
-transaction.
+## Authorization and audit invariants
 
-## Consent invariant
+`Agency` remains the tenant boundary. Reads always filter by agency. Commands
+re-check actor membership and target ownership within the same transaction.
+Assigned handoff staff must be members of the same agency.
 
-Contact information never establishes permission. A phone number can exist while
-phone consent is denied, unknown, revoked, or absent. Any future communication
-command must evaluate the latest applicable consent record for its specific
-contact method before dispatch.
+Each workflow, approval, queue, handoff, and memory command appends an
+`AuditEvent` and immutable `TimelineEvent` with enough metadata to reconstruct
+the operation. Metadata explicitly records that no network request or automatic
+execution occurred.
 
-## Deterministic Texas decision engine
+## Texas and integration boundaries
 
-The pure engine lives under `src/lib/decision-engine`. It accepts a structured,
-serialization-safe lead snapshot and returns structured data. It has no database
-or network access.
+The existing decision engine remains Texas-only and deterministic. Ava policy
+configuration does not add a multi-state rules abstraction and makes no legal,
+underwriting, pricing, eligibility, or coverage conclusion.
 
-### Classification priority
-
-Signals are evaluated together using deterministic weights:
-
-1. Explicit FICOS product type
-2. Raw external product type
-3. AgencyZoom pipeline and structured driver, vehicle, or property evidence
-4. AgencyZoom stage, tags, custom fields, and imported field mappings
-5. Original import metadata
-6. Lead source and vendor language
-7. Imported filename as a low-confidence secondary signal only
-
-High-priority auto and home metadata conflicts produce `CONFLICTING`. Insufficient
-evidence produces `UNKNOWN`. Both require confirmation; the engine does not
-silently guess.
-
-### Readiness scoring
-
-Readiness starts at 100. The versioned internal rule subtracts:
-
-- 35 for unknown or conflicting product
-- 25 for unknown consent, or 60 for denied/revoked consent
-- 20 for no contact route
-- 5 per unresolved required intake item, capped at 35
-- 50 for an archived lead
-- 100 for an internal Do Not Contact status
-
-`75` is the internal contact-readiness threshold and `85` is the internal
-quote-preparation threshold. Hard consent/status/archive blocks override the
-score. This is a transparent operational rubric—not AI, underwriting, a quote,
-or a legal conclusion.
-
-### Texas rules registry
-
-`texas-rules.ts` exports a single version and typed code registry. Each rule has
-a key, version, description, category, enabled state, configuration, effective
-date, rationale, and authority classification. Current entries are internal
-business policies or technical requirements; none is presented as an externally
-verified legal requirement.
-
-### Prompt assets
-
-The seed creates ten active version-1 Texas-only prompt assets as clearly
-labeled internal development content. Decision plans reference stable prompt
-keys and versions. No prompt is sent to OpenAI and no AI-generated text is
-stored as a decision-engine result.
-
-### AgencyZoom planning versus execution
-
-The planner supports all ten requested command types. Generated commands remain
-`RECOMMENDED`, require human approval, disclose missing inputs, and include a
-deterministic idempotency basis derived from agency, lead, lead version, engine
-version, command type, and sequence. No command is approved, executed, or
-reported as successful in this milestone.
-
-## Ava identity invariant
-
-Future prompt and call policy must require Ava to:
-
-- say she is **Ava by FICOS**
-- state that she is an AI assistant
-- name the agency she represents
-- never claim or imply that she is human
-
-The fictional transcript in the seed demonstrates this wording. It is stored
-history only and does not constitute a calling implementation.
-
-## Deferred architecture
-
-Provider adapters, queues, calling, production identity, payment systems, CRM
-sync, quoting, underwriting, binding, AI-generated dialogue, and deployment
-remain deferred until their security, compliance, retry, approval, and
-observability policies are designed.
+OpenAI, Twilio, WebRTC, voice, speech, live conversation, live transfer,
+AgencyZoom APIs, CRM synchronization, automatic execution, prompt generation,
+production identity, payments, and deployment remain deferred.

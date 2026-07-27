@@ -4,8 +4,13 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import {
   AnswerState,
+  ApprovalDecisionType,
+  ApprovalRequestType,
   ConsentStatus,
+  ConversationMemoryCategory,
+  ConversationState,
   ContactMethod,
+  HandoffUrgency,
   LeadProductType,
   LeadStatus,
 } from "@/generated/prisma/client";
@@ -27,9 +32,19 @@ import {
 } from "@/lib/commands/lead-service";
 import { generateAndSaveDecisionPlan } from "@/lib/commands/decision-plan-service";
 import {
+  appendConversationMemory,
+  createConversationWorkflow,
+  createLicensedAgentHandoff,
+  decideApproval,
+  requestApproval,
+  transitionConversation,
+} from "@/lib/commands/ava-operating-service";
+import {
   AuthorizationError,
   ConflictError,
   DuplicateLeadError,
+  InvalidApprovalDecisionError,
+  InvalidTransitionError,
   NotFoundError,
 } from "@/lib/commands/errors";
 import { prisma } from "@/lib/prisma";
@@ -66,6 +81,8 @@ function messageFor(error: unknown): string {
   if (
     error instanceof AuthorizationError ||
     error instanceof ConflictError ||
+    error instanceof InvalidApprovalDecisionError ||
+    error instanceof InvalidTransitionError ||
     error instanceof NotFoundError
   ) {
     return error.message;
@@ -466,4 +483,120 @@ export async function scheduleCallbackAction(formData: FormData) {
     redirect(leadDestination(leadId, undefined, messageFor(error)));
   }
   redirect(leadDestination(leadId, "Callback scheduled"));
+}
+
+export async function createConversationWorkflowAction(formData: FormData) {
+  const context = await requireAgencyContext();
+  const leadId = text(formData, "leadId");
+  try {
+    await createConversationWorkflow(prisma, commandContext(context), {
+      leadId,
+      decisionPlanId: optionalText(formData, "decisionPlanId"),
+    });
+    revalidatePath(`/dashboard/leads/${leadId}`);
+    revalidatePath("/dashboard");
+  } catch (error) {
+    redirect(leadDestination(leadId, undefined, messageFor(error)));
+  }
+  redirect(leadDestination(leadId, "Local conversation workflow created"));
+}
+
+export async function transitionConversationAction(formData: FormData) {
+  const context = await requireAgencyContext();
+  const leadId = text(formData, "leadId");
+  try {
+    await transitionConversation(prisma, commandContext(context), {
+      workflowId: text(formData, "workflowId"),
+      expectedVersion: Number(text(formData, "expectedVersion")),
+      toState: text(formData, "toState") as ConversationState,
+      reason: text(formData, "reason"),
+    });
+    revalidatePath(`/dashboard/leads/${leadId}`);
+    revalidatePath("/dashboard");
+  } catch (error) {
+    redirect(leadDestination(leadId, undefined, messageFor(error)));
+  }
+  redirect(leadDestination(leadId, "Conversation state recorded"));
+}
+
+export async function requestApprovalAction(formData: FormData) {
+  const context = await requireAgencyContext();
+  const leadId = text(formData, "leadId");
+  try {
+    await requestApproval(prisma, commandContext(context), {
+      leadId,
+      type: text(formData, "type") as ApprovalRequestType,
+      decisionPlanId: optionalText(formData, "decisionPlanId"),
+      plannedAgencyZoomCommandId: optionalText(
+        formData,
+        "plannedAgencyZoomCommandId",
+      ),
+      workflowId: optionalText(formData, "workflowId"),
+      reason: text(formData, "reason"),
+    });
+    revalidatePath(`/dashboard/leads/${leadId}`);
+    revalidatePath("/dashboard");
+  } catch (error) {
+    redirect(leadDestination(leadId, undefined, messageFor(error)));
+  }
+  redirect(leadDestination(leadId, "Human approval requested"));
+}
+
+export async function decideApprovalAction(formData: FormData) {
+  const context = await requireAgencyContext();
+  const leadId = text(formData, "leadId");
+  try {
+    await decideApproval(prisma, commandContext(context), {
+      approvalRequestId: text(formData, "approvalRequestId"),
+      decisionType: text(formData, "decisionType") as ApprovalDecisionType,
+      reason: text(formData, "reason"),
+    });
+    revalidatePath(`/dashboard/leads/${leadId}`);
+    revalidatePath("/dashboard");
+  } catch (error) {
+    redirect(leadDestination(leadId, undefined, messageFor(error)));
+  }
+  redirect(leadDestination(leadId, "Approval decision recorded"));
+}
+
+export async function createHandoffAction(formData: FormData) {
+  const context = await requireAgencyContext();
+  const leadId = text(formData, "leadId");
+  try {
+    await createLicensedAgentHandoff(prisma, commandContext(context), {
+      leadId,
+      decisionPlanId: optionalText(formData, "decisionPlanId"),
+      workflowId: optionalText(formData, "workflowId"),
+      reason: text(formData, "reason"),
+      urgency: text(formData, "urgency") as HandoffUrgency,
+      summary: text(formData, "summary"),
+      assignedToUserId: optionalText(formData, "assignedToUserId"),
+    });
+    revalidatePath(`/dashboard/leads/${leadId}`);
+    revalidatePath("/dashboard");
+  } catch (error) {
+    redirect(leadDestination(leadId, undefined, messageFor(error)));
+  }
+  redirect(
+    leadDestination(leadId, "Structured licensed-agent handoff created"),
+  );
+}
+
+export async function appendConversationMemoryAction(formData: FormData) {
+  const context = await requireAgencyContext();
+  const leadId = text(formData, "leadId");
+  try {
+    await appendConversationMemory(prisma, commandContext(context), {
+      leadId,
+      workflowId: optionalText(formData, "workflowId"),
+      category: text(formData, "category") as ConversationMemoryCategory,
+      summary: text(formData, "summary"),
+      details: optionalText(formData, "details"),
+      source: text(formData, "source"),
+    });
+    revalidatePath(`/dashboard/leads/${leadId}`);
+  } catch (error) {
+    redirect(leadDestination(leadId, undefined, messageFor(error)));
+  }
+  redirect(leadDestination(leadId, "Conversation memory appended"));
 }
