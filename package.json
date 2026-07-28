@@ -20,10 +20,12 @@
     "prisma:generate": "prisma generate",
     "db:migrate": "prisma migrate dev",
     "db:migrate:deploy": "prisma migrate deploy",
+    "seed": "prisma db seed",
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
     "verify:m3": "tsx scripts/verify-milestone-3.ts",
-    "verify:m4": "tsx scripts/verify-milestone-4.ts"
+    "verify:m4": "tsx scripts/verify-milestone-4.ts",
+    "verify:m5": "tsx scripts/verify-milestone-5.ts"
   },
   "dependencies": {
     "@prisma/adapter-better-sqlite3": "7.9.0",

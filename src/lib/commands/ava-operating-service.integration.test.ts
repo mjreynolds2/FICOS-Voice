@@ -19,6 +19,7 @@ import {
   LeadProductType,
   OperatingPolicyStatus,
   PrismaClient,
+  QueueOperatorAction,
 } from "@/generated/prisma/client";
 import {
   appendConversationMemory,
@@ -30,7 +31,9 @@ import {
   transitionExecutionQueue,
 } from "@/lib/commands/ava-operating-service";
 import { generateAndSaveDecisionPlan } from "@/lib/commands/decision-plan-service";
+import { operateQueueItem } from "@/lib/commands/queue-service";
 import {
+  AuthorizationError,
   InvalidApprovalDecisionError,
   InvalidTransitionError,
   NotFoundError,
@@ -363,6 +366,44 @@ describe("Ava operating service integration", () => {
       externalRequestSent: false,
       externalNetworkRequestSent: false,
     });
+  });
+
+  it("records queue hold controls and blocks requester self-approval", async () => {
+    const requested = await requestApproval(prisma, context, {
+      leadId,
+      type: ApprovalRequestType.AGENCY_ZOOM_COMMAND_EXECUTION,
+      decisionPlanId: planId,
+      plannedAgencyZoomCommandId: commandId,
+      reason: "Queue operator control test.",
+    });
+    const held = await operateQueueItem(prisma, context, {
+      queueItemId: requested.queueItem!.id,
+      action: QueueOperatorAction.PLACE_ON_HOLD,
+      reason: "Operator placed the local payload on hold.",
+    });
+    expect(held.status).toBe(ExecutionQueueStatus.ON_HOLD);
+    const released = await operateQueueItem(prisma, context, {
+      queueItemId: requested.queueItem!.id,
+      action: QueueOperatorAction.RELEASE_HOLD,
+      reason: "Operator released the local payload.",
+    });
+    expect(released.status).toBe(ExecutionQueueStatus.QUEUED);
+    await prisma.approvalRequest.update({
+      where: { id: requested.approval.id },
+      data: { status: ApprovalRequestStatus.APPROVED },
+    });
+    await expect(
+      operateQueueItem(prisma, context, {
+        queueItemId: requested.queueItem!.id,
+        action: QueueOperatorAction.APPROVE,
+        reason: "Requester attempts to approve their own command.",
+      }),
+    ).rejects.toBeInstanceOf(AuthorizationError);
+    await expect(
+      prisma.queueOperatorEvent.count({
+        where: { queueItemId: requested.queueItem!.id },
+      }),
+    ).resolves.toBe(2);
   });
 
   it("creates a structured handoff and validates agency membership", async () => {

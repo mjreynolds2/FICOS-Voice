@@ -220,7 +220,16 @@ export async function getDashboardData(
     prisma.licensedAgentHandoff.findMany({
       where: {
         agencyId: context.agencyId,
-        status: HandoffStatus.WAITING,
+        status: {
+          in: [
+            HandoffStatus.PREPARED,
+            HandoffStatus.DIALING_AGENCY,
+            HandoffStatus.AGENCY_ANSWERED,
+            HandoffStatus.INTRODUCED,
+            HandoffStatus.ACCEPTED,
+            HandoffStatus.CUSTOMER_CONNECTED,
+          ],
+        },
       },
       orderBy: [{ urgency: "desc" }, { createdAt: "asc" }],
       take: 6,

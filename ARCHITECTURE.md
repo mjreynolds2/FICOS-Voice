@@ -1,195 +1,238 @@
 # FICOS Voice architecture
 
-## Product boundary
+## System boundary
 
-The eventual direction remains:
+The intended future path remains:
 
 ```text
 Lead source → AgencyZoom → FICOS middleware → Twilio
             → OpenAI Realtime → AgencyZoom → agency owner
 ```
 
-Milestone 4 implements only the local FICOS operating framework. External
-systems are represented by plans and lifecycle records, not provider adapters,
-network clients, or simulated success.
+Milestone 5 implements the local control plane and provider seams. Every
+provider adapter is simulated. “Provider event,” “transfer,” “session,” and
+“command result” mean a local deterministic record unless explicitly stated
+otherwise.
 
 ## Application layers
 
 ```text
 Next.js App Router
-├── development-only sign-in
-└── protected, agency-scoped dashboard
-    ├── Texas lead operations
-    ├── deterministic call plans
-    ├── Ava workflow and memory
-    ├── human approvals
-    ├── licensed-agent handoffs
-    └── local AgencyZoom queue visibility
+├── development-only access gate
+├── protected lead operations
+└── protected policy/provider operations
 
-Server-only application layer
-├── development session and agency membership context
-├── agency-scoped reads
-├── Zod command schemas
-├── transactional lead commands
-├── deterministic Texas decision engine
-├── Ava operating commands
-└── pure state-machine validators
+Server application layer
+├── agency context and explicit permissions
+├── Zod command validation
+├── transactional command/services
+│   ├── lead and decision plans
+│   ├── policy lifecycle and impact previews
+│   ├── callbacks, handoffs, and structured notes
+│   ├── local CRM queue controls
+│   ├── simulation/provider events
+│   └── retention classification and previews
+├── deterministic engines
+│   ├── Texas lead decision engine
+│   ├── workflow state machines
+│   ├── policy validation and comparison
+│   └── 15 provider simulation scenarios
+└── provider-neutral ports
+    ├── TelephonyProvider
+    ├── RealtimeVoiceProvider
+    └── CrmProvider
 
-Prisma + SQLite
-├── tenant, user, lead, consent, intake, task, audit, and timeline data
-├── immutable decision plans and planned AgencyZoom commands
-├── versioned Ava policies and transition rules
-├── conversation workflows and immutable transitions
-├── approval requests and immutable decisions
-├── local execution queue
-├── structured licensed-agent handoffs
-└── append-only conversation memory
+Infrastructure adapters
+├── SimulatedTelephonyProvider
+├── SimulatedRealtimeVoiceProvider
+└── SimulatedAgencyZoomAdapter
+
+Prisma + local SQLite
+├── tenant, membership, permission, lead, intake, consent, task
+├── immutable timeline, audit, decision plans, and conversation history
+├── policy versions, lifecycle events, impact previews, objection rules
+├── handoff and callback lifecycle records
+├── local queue and operator events
+├── structured CRM notes
+├── simulated sessions and provider events
+└── retention policies, metadata, and eligibility previews
 ```
 
-UI components contain no database writes. Native server-action forms call the
-command/service layer. Every business operation checks membership and target
-agency inside its transaction before mutation.
+UI components do not write to the database. Server actions invoke command
+services. Each command rechecks authentication context, agency membership,
+permission, and resource agency ownership inside its transaction.
 
-## Ava policy registry
+## Versioned Ava policy control plane
 
-`AvaPolicy` is agency-scoped and versioned by `(agencyId, stableKey, version)`.
-It contains:
+`AvaPolicy` is unique by `(agencyId, stableKey, version)`. A version stores
+category, title, description, enabled state, effective/expiration dates, JSON
+configuration, status, approval status, author, reviewer, lifecycle timestamps,
+content revision, supersession, and rollback references.
 
-- `category`
-- `enabled`
-- `effectiveDate`
-- `description`
-- JSON `configuration`
-- `status`: Draft, Active, or Retired
-- optional supersession relationship
-
-The categories cover identity, greeting strategy, conversation, escalation,
-transfer, callback, objection, compliance, conversation goal, and success
-metric. The registry is deliberately content-neutral. Milestone 4 seeds only
-the previously established Ava identity constraints as active. Every other
-category is a disabled, unconfigured draft.
-
-Policy presence does not imply automatic execution. A future policy resolver
-must define conflict handling, precedence, activation review, and runtime
-evaluation before behavior can consume these records.
-
-## Deterministic conversation state machine
-
-`ConversationTransitionRule` stores versioned, effective-dated technical edges
-between:
-
-- New
-- Awaiting Contact
-- Greeting
-- Product Confirmation
-- Consent Review
-- Auto Intake
-- Home Intake
-- Bundle Discussion
-- Quote Preparation
-- Human Transfer
-- Callback Scheduled
-- Completed
-- Closed
-- Do Not Contact
-
-The pure engine selects only enabled, active, effective rules for the current
-state, chooses the newest version per stable key, and deterministically orders
-the result. The command rejects an absent edge, checks an optimistic workflow
-version, updates the workflow, appends an immutable transition, and appends
-audit and timeline records in one transaction.
-
-Transition rules describe possible technical paths only. They do not decide
-when a path is appropriate, what Ava says, or any legal/compliance requirement.
-
-`ConversationStateTransition` has SQLite update/delete prevention triggers.
-Terminal states mark a workflow completed or closed; prior transition history
-remains immutable.
-
-## Human approval framework
-
-`ApprovalRequest` targets a decision plan, planned AgencyZoom command,
-conversation workflow, or applicable combination. Supported request types are:
-
-- AgencyZoom command execution
-- call-plan review
-- human override
-
-`ApprovalDecision` is append-only and records the prior/resulting status,
-decision type, reason, actor, and time. Commands support approve, explicit
-override approval, reject, cancel, and resubmit. Resubmission creates a new
-pending request and supersedes the earlier record instead of rewriting it.
-
-Human overrides require the explicit `APPROVE_OVERRIDE` decision. Every request
-and decision creates audit and timeline history. SQLite triggers prevent update
-or delete of approval decisions.
-
-## Local AgencyZoom execution queue
-
-An AgencyZoom execution approval request creates one
-`AgencyZoomExecutionQueueItem` with:
-
-- planned command and approval references
-- local payload snapshot
-- deterministic idempotency key
-- status, attempt count, timestamps, retry time, and last error
-
-The pure queue state machine allows:
+Lifecycle:
 
 ```text
-Queued → Approved → Executing → Completed
-   │          │          └──→ Failed → Retry Pending → Queued
-   └──────────┴────────────────────────────────────────→ Cancelled
+Draft ──submit──→ Submitted for Review
+  ↑                    ├──request changes──→ Changes Requested
+  │                    ├──reject───────────→ Rejected
+  │                    └──approve──────────→ Approved
+  │                                               ├──schedule──→ Scheduled
+  │                                               └──activate──→ Active
+  └──────────── new version from Active/Superseded/Retired ─────┘
+
+Active ──new approved activation──→ Superseded
+Approved historical version ──rollback request──→ new Approved version
 ```
 
-These are technical persistence states for a future adapter. The current UI
-permits request, approval, rejection, and cancellation only. It exposes no
-execute action. The queue payload and every queue audit event explicitly record
-that no external request was sent.
+An author cannot approve their own policy. Approval and activation are
+different operations. Activation needs an approved status and a valid impact
+preview for the current `contentRevision`. Emergency override cannot bypass
+approval; it only permits an explicitly reasoned early activation and requires
+its own permission.
 
-## Licensed-agent handoff
+SQLite triggers reject changes to active policy content and to objection rules
+belonging to active policies. Status and supersession metadata may change.
+Lifecycle events and impact previews are immutable.
 
-`LicensedAgentHandoff` persists reason, urgency, summary, completed intake,
-missing information, customer preferences, planned AgencyZoom actions,
-decision-plan/workflow references, status, and optional agency-member
-assignment. The command derives structured snapshots from current lead,
-decision-plan, and memory data.
+## Deterministic policy impact preview
 
-Creating a handoff records a local work item only. It does not transfer a call
-or contact licensed staff.
+`analyzePolicyImpact` maps a proposed category to affected conversation states,
+objections, transfer/callback rules, and relevant simulations. It reports
+required-configuration gaps, conflicts, warnings, active replacement, and
+rollback target.
 
-## Conversation memory
+The same 15 fixtures run against:
 
-`ConversationMemoryEntry` is an append-only agency and lead record for:
+1. the current active policy set; and
+2. the proposed set with the candidate version substituted by stable key.
 
-- customer preferences
-- previous objections
-- callback requests
-- communication preferences
-- discussion history
-- unresolved questions
+The preview stores both outputs and deterministic differences. No AI model
+generates, summarizes, or judges the comparison.
 
-Each entry stores a category, summary, JSON details, source, human actor, and
-time. Existing entries are never overwritten; SQLite triggers reject update or
-delete. Memory is not sent to an AI model.
+## Objection and cross-sell data
 
-## Authorization and audit invariants
+`ObjectionPolicyRule` is a normalized child of a versioned
+`OBJECTION_HANDLING` policy. It stores intent class, approved response variants,
+attempt limit, follow-up action, transfer/callback eligibility, terminal
+condition, compliance flags, and CRM disposition. Empty response arrays
+explicitly mean exact language has not been approved.
 
-`Agency` remains the tenant boundary. Reads always filter by agency. Commands
-re-check actor membership and target ownership within the same transaction.
-Assigned handoff staff must be members of the same agency.
+Cross-sell concepts remain structured policy JSON because they are policy
+configuration, not independent executable systems. Pure evaluators enforce the
+approved two-decline bundle limit and three-attempt callback-time limit.
 
-Each workflow, approval, queue, handoff, and memory command appends an
-`AuditEvent` and immutable `TimelineEvent` with enough metadata to reconstruct
-the operation. Metadata explicitly records that no network request or automatic
-execution occurred.
+## Handoff lifecycle
 
-## Texas and integration boundaries
+`LicensedAgentHandoff` is the current snapshot. Every state change appends
+`HandoffDispositionEvent` with reason, destination, accepting employee,
+customer status, duration, delivered-summary flag, completion/failure reason,
+retry eligibility, and metadata.
 
-The existing decision engine remains Texas-only and deterministic. Ava policy
-configuration does not add a multi-state rules abstraction and makes no legal,
-underwriting, pricing, eligibility, or coverage conclusion.
+```text
+Prepared → Dialing Agency → Agency Answered → Introduced → Accepted
+         → Customer Connected → Ava Disconnected → Completed
 
-OpenAI, Twilio, WebRTC, voice, speech, live conversation, live transfer,
-AgencyZoom APIs, CRM synchronization, automatic execution, prompt generation,
-production identity, payments, and deployment remain deferred.
+Dialing/introduced/connected states may instead reach No Answer,
+Rejected by Agency, Customer Disconnected, Technical Failure,
+Callback Required, or Cancelled through defined legal edges.
+```
+
+A no-answer recovery can transactionally create a callback, a local callback
+task, a local AgencyZoom command recommendation, and the append-only disposition
+record. It never initiates a transfer or sends a notification externally.
+
+## Callback lifecycle and Texas time
+
+Callbacks store customer-requested time, IANA timezone, reason, agency,
+assignee, source workflow, preferred method, notes, attempt history,
+disposition, and local AgencyZoom references.
+
+Legal callback states are validated centrally. Attempts are immutable and may
+append both `Attempted` and outcome transitions. Only `America/Chicago` and
+`America/Denver` are accepted, covering relevant Texas zones without pretending
+Texas has one timezone.
+
+## Structured CRM notes
+
+`StructuredCrmNote` supports the 20 supplied categories. It stores structured
+fields, concise summary, source workflow/session, confidence,
+customer-confirmed flag, visibility, creator type, and a local AgencyZoom
+command mapping. Notes are immutable and never sent externally.
+
+A do-not-contact note transactionally changes the lead status and clears its
+next callback while preserving audit and timeline events.
+
+## Provider-neutral ports and simulated adapters
+
+All provider commands use an agency ID, command ID, idempotency key, timestamp,
+and typed payload. All provider events have an external event ID, neutral event
+type, agency, idempotency key, timestamp, and payload.
+
+The shared error taxonomy covers validation, authentication, authorization,
+not-found, conflict, rate limit, unavailable, timeout, mapping, and unknown
+errors. Retry classes are Never, Safe Immediate, Safe With Backoff, and Operator
+Review.
+
+- `TelephonyProvider` models outbound/inbound setup, status, recording status,
+  transfer, conference, whisper, disconnect, DTMF, and webhook validation.
+- `RealtimeVoiceProvider` models sessions, audio input/output, transcripts,
+  interruptions, tool requests/responses, model error, and usage accounting.
+- `CrmProvider` models lookup, update, stage, tasks, notes, assignment, callback,
+  do-not-contact, command status, and webhook ingestion.
+
+The three simulated adapters use in-memory idempotency and deterministic IDs.
+They import no production provider SDK and issue no network request.
+
+## Local queue and approval controls
+
+`AgencyZoomExecutionQueueItem` stores the immutable planned-command reference,
+approval request, local payload, validation, idempotency key, status, hold
+state, review metadata, and future-executor fields.
+
+`QueueOperatorEvent` appends review, approve, reject, cancel, retry, failure,
+hold, or release decisions. The operations UI intentionally excludes execute.
+Queue approval requires an already approved request and cannot be performed by
+that request’s author.
+
+## Simulation architecture
+
+The 15 scenarios are pure deterministic fixture evaluations. Persisting a run
+creates one `SimulationRun`, 15 immutable `SimulatedProviderSession` records,
+and applicable `ProviderEvent` records. Each session explicitly stores:
+
+- `externalCallsMade = false`
+- `externalCrmWrites = false`
+- `aiModelContacted = false`
+
+Database provider-event idempotency uses unique agency/provider/external-event
+and agency/provider/idempotency keys. A duplicate returns the original and
+appends an audit event rather than inserting a conflicting second provider
+record.
+
+## Retention foundation
+
+`RetentionPolicy` versions a record type, classification, duration, and
+description. `RetentionMetadata` attaches classification, policy key, start and
+scheduled dates, legal hold, deletion status, and redaction status to an entity.
+`RetentionEligibilityPreview` is immutable and reports eligible, approaching,
+legal-hold-blocked, and missing-policy records as of a selected time.
+
+No service deletes or redacts a record in Milestone 5.
+
+## Authorization and audit
+
+Agency remains the tenant boundary. An operation requires development
+authentication, agency membership, explicit permission or owner authority, and
+same-agency resource ownership. Cross-agency IDs are denied using the existing
+not-found/authorization convention.
+
+Policy lifecycle, queue operation, callback/handoff state, notes, provider
+events, simulations, and retention previews append audit history. Lead-scoped
+operations also append immutable timeline history.
+
+## External-integration boundary
+
+No Twilio, OpenAI, AgencyZoom, or other provider credential, SDK, URL, HTTP
+client, webhook listener, or production request is present. Provider
+authentication, live calls, live voice, live transfer, real CRM synchronization,
+autonomous execution, and production authentication remain deferred.

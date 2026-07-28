@@ -1,62 +1,73 @@
 # Implementation plan
 
-## Milestones 1–3
+## Milestones 1–4
+
+Status: implemented and retained.
+
+- Milestone 1: Next.js, TypeScript, Tailwind, Prisma/SQLite, development access,
+  initial insurance data, dashboard, and verification.
+- Milestone 2: authorized Texas lead, consent, assignment, callback, intake,
+  audit, and immutable timeline operations.
+- Milestone 3: deterministic Texas lead classification, readiness, question and
+  call plans, AgencyZoom command planning, prompt assets, immutable plan
+  versions, and staleness.
+- Milestone 4: Ava workflow states, versioned behavior placeholders, human
+  approvals, local CRM queue, handoffs, and append-only conversation memory.
+
+## Milestone 5 — policy operations and provider architecture
 
 Status: implemented.
 
-- Milestone 1 established the Next.js, TypeScript, Tailwind, Prisma, SQLite,
-  access-gate, data, dashboard, and testing foundation.
-- Milestone 2 added authorized Texas lead, consent, assignment, callback,
-  intake, audit, and immutable timeline commands.
-- Milestone 3 added deterministic classification, readiness, question/call
-  planning, Texas rules, prompt assets, AgencyZoom planning, immutable plan
-  versions, and plan staleness.
+1. Extend rather than replace Milestone 4 policy, approval, queue, handoff, and
+   authorization models.
+2. Add explicit agency permissions and development users demonstrating author,
+   reviewer, administrator, queue operator, operational, and read-only roles.
+3. Add complete policy lifecycle metadata, active-content immutability,
+   lifecycle events, approval separation, scheduling, activation, retirement,
+   and rollback versions.
+4. Add deterministic policy validation and current/proposed simulation impact
+   comparison.
+5. Store the supplied identity, greeting, conversation, verification,
+   objection, cross-sell, callback, transfer, and compliance rules as versioned
+   structured policy data.
+6. Add normalized objection rule data while leaving unapproved exact responses
+   empty.
+7. Add full append-only handoff disposition and callback state/attempt
+   histories, Texas timezone validation, and failed-transfer recovery.
+8. Add immutable structured CRM notes and local-only command mappings.
+9. Add provider-neutral telephony, realtime voice, and CRM contracts with
+   shared errors, retries, idempotency, and simulated adapters.
+10. Add and persist 15 deterministic end-to-end sessions.
+11. Add queue review/reject/cancel/retry/fail/hold/release controls without an
+    execution control.
+12. Add data classifications, retention policy/metadata, and immutable
+    eligibility reports without deletion.
+13. Add an agency-scoped operations dashboard and server actions through the
+    command layer.
+14. Add unit/integration coverage, regression verifiers, documentation, and
+    external-integration review.
 
-## Milestone 4 — Ava operating system framework
+## Recommended Milestone 6
 
-Status: implemented.
+Milestone 6 should be a security and integration-readiness hardening milestone,
+not live provider rollout:
 
-1. Add an agency-scoped, versioned policy registry for all requested Ava
-   behavior categories without inventing policy content.
-2. Add a versioned technical conversation-transition registry and pure,
-   deterministic state validator.
-3. Persist workflows and immutable state transitions transactionally.
-4. Add audited call-plan, command, override, rejection, cancellation, and
-   resubmission approvals.
-5. Add a local-only AgencyZoom execution queue with explicit lifecycle and
-   idempotency.
-6. Add structured licensed-agent handoff persistence without live transfer.
-7. Add append-only persistent conversation memory.
-8. Expand dashboard and lead-detail operations for human-controlled workflows.
-9. Seed realistic local records while clearly labeling non-executed behavior.
-10. Add unit and SQLite integration coverage for every subsystem.
+- business-owner review and signed activation of final policy versions;
+- verified compliance-source registry and legal review workflow;
+- production identity and fine-grained role administration design;
+- durable encrypted provider credential references without storing credentials
+  in application records;
+- provider contract conformance suites using documented sandbox fixtures;
+- durable outbox/inbox design, webhook signature test harness, bounded retry,
+  dead-letter/operator review, and reconciliation;
+- redaction and retention dry-run expansion with exportable reports;
+- observability and incident/audit export design;
+- threat model, privacy review, abuse cases, and authorization penetration tests;
+- load and concurrency testing for callbacks, handoffs, idempotency, and queue
+  operators;
+- explicit go/no-go checklist before any live Twilio, OpenAI, or AgencyZoom
+  credential is introduced.
 
-## Recommended Milestone 5 — policy authoring and operator work management
-
-Milestone 5 should remain provider-independent:
-
-- define reviewed agency policy content and precedence with explicit activation
-  workflow; do not auto-activate drafts
-- add policy validation, comparison, activation/retirement, and rollback
-- add handoff accept, reassign, complete, and cancel commands
-- add callback work-item completion and disposition
-- add queue operator retry/cancel controls while keeping execution adapter-free
-- add decision-plan and policy impact previews
-- add retention/redaction classification for future transcript and memory data
-- add approval separation-of-duties rules only after business owners define them
-- document verified compliance sources separately from internal FICOS policy
-
-## Later provider work
-
-Only after policy and security review:
-
-- verified AgencyZoom sandbox contract and adapter
-- durable outbox/executor with bounded retry and observability
-- Twilio transport boundary
-- OpenAI Realtime session boundary
-- Ava disclosure enforcement and approved prompt assembly
-- live-transfer orchestration
-- production identity, secrets, deployment, telemetry, and retention controls
-
-Provider work must not treat approval as execution and must preserve
-agency-scoped authorization, idempotency, audit, and explicit consent checks.
+Any later live-provider milestone must preserve approval-versus-execution
+separation, consent checks, Texas scope, tenant isolation, idempotency, and
+auditability.

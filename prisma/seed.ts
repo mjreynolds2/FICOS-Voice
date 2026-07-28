@@ -2,9 +2,12 @@ import "dotenv/config";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import {
   ActorType,
+  AgencyPermission,
   ApprovalRequestStatus,
   ApprovalRequestType,
   AvaPolicyCategory,
+  CallbackStatus,
+  DataClassification,
   AgencyRole,
   AgencyZoomCommandType,
   AnswerState,
@@ -25,10 +28,24 @@ import {
   LeadStatus,
   LeadProductType,
   OperatingPolicyStatus,
+  PolicyApprovalStatus,
+  PolicyLifecycleAction,
+  NoteConfidence,
+  ObjectionIntentClassification,
+  ObjectionTerminalCondition,
   PlannedCommandLifecycle,
   PromptAssetCategory,
   PromptAssetStatus,
+  ProviderEventStatus,
+  ProviderKind,
+  ProviderRetryClassification,
+  Prisma,
   PrismaClient,
+  RetentionDeletionStatus,
+  RetentionRedactionStatus,
+  SimulationRunStatus,
+  SimulationScenarioStatus,
+  StructuredNoteCategory,
   SyncStatus,
   TaskStatus,
   TaskType,
@@ -36,6 +53,7 @@ import {
   TranscriptSpeaker,
 } from "../src/generated/prisma/client";
 import { generateAndSaveDecisionPlan } from "../src/lib/commands/decision-plan-service";
+import { runDeterministicSimulations } from "../src/lib/simulations";
 
 const databaseUrl = process.env.DATABASE_URL;
 
@@ -48,8 +66,38 @@ const prisma = new PrismaClient({
 });
 
 const at = (value: string) => new Date(value);
+const json = (value: unknown) =>
+  JSON.parse(JSON.stringify(value)) as Prisma.InputJsonValue;
 
 async function dropImmutableTriggers() {
+  const milestoneFiveTriggers = [
+    "AvaPolicy_prevent_active_content_update",
+    "ObjectionPolicyRule_prevent_active_update",
+    "ObjectionPolicyRule_prevent_active_delete",
+    "PolicyLifecycleEvent_prevent_update",
+    "PolicyLifecycleEvent_prevent_delete",
+    "PolicyImpactPreview_prevent_update",
+    "PolicyImpactPreview_prevent_delete",
+    "QueueOperatorEvent_prevent_update",
+    "QueueOperatorEvent_prevent_delete",
+    "HandoffDispositionEvent_prevent_update",
+    "HandoffDispositionEvent_prevent_delete",
+    "CallbackStatusEvent_prevent_update",
+    "CallbackStatusEvent_prevent_delete",
+    "CallbackAttempt_prevent_update",
+    "CallbackAttempt_prevent_delete",
+    "StructuredCrmNote_prevent_update",
+    "StructuredCrmNote_prevent_delete",
+    "ProviderEvent_prevent_update",
+    "ProviderEvent_prevent_delete",
+    "SimulatedProviderSession_prevent_update",
+    "SimulatedProviderSession_prevent_delete",
+    "RetentionEligibilityPreview_prevent_update",
+    "RetentionEligibilityPreview_prevent_delete",
+  ];
+  for (const trigger of milestoneFiveTriggers) {
+    await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${trigger}"`);
+  }
   await prisma.$executeRawUnsafe(
     'DROP TRIGGER IF EXISTS "DecisionPlan_prevent_update"',
   );
@@ -173,11 +221,95 @@ async function restoreImmutableTriggers() {
       SELECT RAISE(ABORT, 'Conversation memory entries are immutable');
     END
   `);
+  const immutableTables = [
+    "PolicyLifecycleEvent",
+    "PolicyImpactPreview",
+    "QueueOperatorEvent",
+    "HandoffDispositionEvent",
+    "CallbackStatusEvent",
+    "CallbackAttempt",
+    "StructuredCrmNote",
+    "ProviderEvent",
+    "SimulatedProviderSession",
+    "RetentionEligibilityPreview",
+  ];
+  for (const table of immutableTables) {
+    await prisma.$executeRawUnsafe(`
+      CREATE TRIGGER IF NOT EXISTS "${table}_prevent_update"
+      BEFORE UPDATE ON "${table}"
+      BEGIN
+        SELECT RAISE(ABORT, '${table} records are immutable');
+      END
+    `);
+    await prisma.$executeRawUnsafe(`
+      CREATE TRIGGER IF NOT EXISTS "${table}_prevent_delete"
+      BEFORE DELETE ON "${table}"
+      BEGIN
+        SELECT RAISE(ABORT, '${table} records are immutable');
+      END
+    `);
+  }
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "AvaPolicy_prevent_active_content_update"
+    BEFORE UPDATE ON "AvaPolicy"
+    WHEN OLD."status" = 'ACTIVE' AND (
+      NEW."stableKey" IS NOT OLD."stableKey" OR
+      NEW."version" IS NOT OLD."version" OR
+      NEW."category" IS NOT OLD."category" OR
+      NEW."title" IS NOT OLD."title" OR
+      NEW."description" IS NOT OLD."description" OR
+      NEW."configuration" IS NOT OLD."configuration" OR
+      NEW."effectiveDate" IS NOT OLD."effectiveDate" OR
+      NEW."expirationDate" IS NOT OLD."expirationDate"
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'Active policy content is immutable; create a new version');
+    END
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "ObjectionPolicyRule_prevent_active_update"
+    BEFORE UPDATE ON "ObjectionPolicyRule"
+    WHEN EXISTS (
+      SELECT 1 FROM "AvaPolicy"
+      WHERE "AvaPolicy"."id" = OLD."policyId"
+        AND "AvaPolicy"."status" = 'ACTIVE'
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'Active objection policy rules are immutable');
+    END
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "ObjectionPolicyRule_prevent_active_delete"
+    BEFORE DELETE ON "ObjectionPolicyRule"
+    WHEN EXISTS (
+      SELECT 1 FROM "AvaPolicy"
+      WHERE "AvaPolicy"."id" = OLD."policyId"
+        AND "AvaPolicy"."status" = 'ACTIVE'
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'Active objection policy rules are immutable');
+    END
+  `);
 }
 
 async function clearDatabase() {
   await dropImmutableTriggers();
   await prisma.$transaction([
+    prisma.retentionEligibilityPreview.deleteMany(),
+    prisma.retentionMetadata.deleteMany(),
+    prisma.retentionPolicy.deleteMany(),
+    prisma.providerEvent.deleteMany(),
+    prisma.callbackAttempt.deleteMany(),
+    prisma.callbackStatusEvent.deleteMany(),
+    prisma.handoffDispositionEvent.deleteMany(),
+    prisma.queueOperatorEvent.deleteMany(),
+    prisma.structuredCrmNote.deleteMany(),
+    prisma.callbackRecord.deleteMany(),
+    prisma.simulatedProviderSession.deleteMany(),
+    prisma.simulationRun.deleteMany(),
+    prisma.policyImpactPreview.deleteMany(),
+    prisma.policyLifecycleEvent.deleteMany(),
+    prisma.objectionPolicyRule.deleteMany(),
     prisma.conversationMemoryEntry.deleteMany(),
     prisma.approvalDecision.deleteMany(),
     prisma.agencyZoomExecutionQueueItem.deleteMany(),
@@ -190,6 +322,7 @@ async function clearDatabase() {
     prisma.call.deleteMany(),
     prisma.task.deleteMany(),
     prisma.plannedAgencyZoomCommand.deleteMany(),
+    prisma.decisionPlan.updateMany({ data: { previousPlanId: null } }),
     prisma.decisionPlan.deleteMany(),
     prisma.timelineEvent.deleteMany(),
     prisma.consentRecord.deleteMany(),
@@ -205,8 +338,11 @@ async function clearDatabase() {
     prisma.conversationTransitionRule.deleteMany(),
     prisma.avaPolicy.deleteMany(),
     prisma.promptAsset.deleteMany(),
+    prisma.transferTimeoutConfiguration.deleteMany(),
+    prisma.agencyPermissionGrant.deleteMany(),
     prisma.agencyMembership.deleteMany(),
     prisma.agency.deleteMany(),
+    prisma.district.deleteMany(),
     prisma.user.deleteMany(),
   ]);
 }
@@ -267,10 +403,41 @@ async function main() {
       name: "Casey Nguyen",
     },
   });
+  const policyAuthor = await prisma.user.create({
+    data: {
+      email: "avery.author@ficos.example",
+      name: "Avery Collins",
+    },
+  });
+  const policyReviewer = await prisma.user.create({
+    data: {
+      email: "riley.reviewer@ficos.example",
+      name: "Riley Shah",
+    },
+  });
+  const queueOperator = await prisma.user.create({
+    data: {
+      email: "jordan.queue@ficos.example",
+      name: "Jordan Flores",
+    },
+  });
+  const readOnlyUser = await prisma.user.create({
+    data: {
+      email: "robin.readonly@ficos.example",
+      name: "Robin Ellis",
+    },
+  });
   const otherAgencyOwner = await prisma.user.create({
     data: {
       email: "taylor.owner@ficos.example",
       name: "Taylor Brooks",
+    },
+  });
+
+  const district = await prisma.district.create({
+    data: {
+      key: "north-texas-development",
+      name: "North Texas Development District",
     },
   });
 
@@ -280,10 +447,15 @@ async function main() {
       slug: "summit-shield",
       phone: "(214) 555-0142",
       timezone: "America/Chicago",
+      districtId: district.id,
       memberships: {
         create: [
           { userId: owner.id, role: AgencyRole.OWNER },
-          { userId: producer.id, role: AgencyRole.MEMBER },
+          { userId: producer.id, role: AgencyRole.ADMIN },
+          { userId: policyAuthor.id, role: AgencyRole.MEMBER },
+          { userId: policyReviewer.id, role: AgencyRole.MEMBER },
+          { userId: queueOperator.id, role: AgencyRole.MEMBER },
+          { userId: readOnlyUser.id, role: AgencyRole.MEMBER },
         ],
       },
     },
@@ -304,52 +476,472 @@ async function main() {
     },
   });
 
-  await prisma.avaPolicy.create({
+  const memberships = await prisma.agencyMembership.findMany({
+    where: { agencyId: agency.id },
+  });
+  const membershipFor = (userId: string) =>
+    memberships.find((membership) => membership.userId === userId)!;
+  const permissionAssignments = [
+    [policyAuthor.id, AgencyPermission.POLICY_AUTHOR],
+    [policyReviewer.id, AgencyPermission.POLICY_REVIEWER],
+    [producer.id, AgencyPermission.POLICY_ADMINISTRATOR],
+    [producer.id, AgencyPermission.POLICY_EMERGENCY_OVERRIDE],
+    [producer.id, AgencyPermission.HANDOFF_OPERATOR],
+    [producer.id, AgencyPermission.CALLBACK_OPERATOR],
+    [queueOperator.id, AgencyPermission.QUEUE_OPERATOR],
+    [queueOperator.id, AgencyPermission.SIMULATION_OPERATOR],
+    [producer.id, AgencyPermission.RETENTION_REVIEWER],
+  ] as const;
+  await prisma.agencyPermissionGrant.createMany({
+    data: permissionAssignments.map(([userId, permission]) => ({
+      agencyId: agency.id,
+      membershipId: membershipFor(userId).id,
+      permission,
+      grantedByUserId: owner.id,
+      reason: `Development demonstration grant for ${permission}.`,
+      grantedAt: at("2026-07-27T15:00:00.000Z"),
+    })),
+  });
+
+  await prisma.transferTimeoutConfiguration.createMany({
+    data: [
+      {
+        scope: "SYSTEM",
+        version: 1,
+        timeoutSeconds: 15,
+        description: "Default system-level agency answer timeout.",
+      },
+      {
+        scope: "DISTRICT",
+        districtId: district.id,
+        version: 1,
+        timeoutSeconds: 15,
+        description: "North Texas development district answer timeout.",
+      },
+      {
+        scope: "AGENCY",
+        agencyId: agency.id,
+        version: 1,
+        timeoutSeconds: 15,
+        description: "Lone Star Shield agency answer timeout override.",
+      },
+    ],
+  });
+
+  const activePolicyData = [
+    {
+      stableKey: "ava.identity.core",
+      category: AvaPolicyCategory.IDENTITY,
+      title: "Ava identity and disclosure",
+      description: "Approved identity and tone rules supplied for Milestone 5.",
+      configuration: {
+        introduction: "Ava with Farmers Insurance",
+        proactivelyDiscloseAi: false,
+        mayClaimHuman: false,
+        directAiQuestion: {
+          configuredResponse: false,
+          truthfulResponseRequired: true,
+        },
+        tone: [
+          "conversational",
+          "warm",
+          "confident",
+          "natural",
+          "helpful",
+          "not scripted",
+          "knowledgeable customer advocate",
+        ],
+      },
+    },
+    {
+      stableKey: "ava.greeting.core",
+      category: AvaPolicyCategory.GREETING,
+      title: "Opening intent",
+      description: "Approved opening concept stored as configuration.",
+      configuration: {
+        openingIntent:
+          "Calling about the insurance quote the customer requested and verifying information so the agency can prepare the best available quote.",
+      },
+    },
+    {
+      stableKey: "ava.conversation.core",
+      category: AvaPolicyCategory.CONVERSATION,
+      title: "Conversation boundaries",
+      description:
+        "Approved call duration, interruption, sentiment, and apology rules.",
+      configuration: {
+        targetMaximumCallMinutes: 5,
+        endEarlyWhenObjectiveAchieved: true,
+        quoteCommitmentEndsDiscoveryEarly: true,
+        successfulTransferEndsDiscoveryEarly: true,
+        intentionalInterruptionAllowed: false,
+        negativeSentimentStops: ["threatening", "abusive", "clearly hostile"],
+        apologyFor: [
+          "bad time",
+          "misunderstanding",
+          "repeat request",
+          "connection or transfer delay",
+        ],
+        noApologyFor: [
+          "offering requested quote",
+          "required verification",
+          "bundle discussion",
+          "relevant insurance recommendation",
+        ],
+      },
+    },
+    {
+      stableKey: "ava.verification.core",
+      category: AvaPolicyCategory.VERIFICATION,
+      title: "Verification and discovery principle",
+      description: "Approved questioning principle and examples.",
+      configuration: {
+        principle:
+          "Verify with concise yes/no questions. Discover with open-ended questions.",
+        verificationExamples: [
+          "Is your home still located at the address we have?",
+          "Are you still driving the vehicle listed?",
+          "Is this still the best phone number to reach you?",
+        ],
+        discoveryTopics: [
+          "occupation",
+          "household drivers",
+          "vehicle types",
+          "property circumstances",
+          "business ownership",
+          "coverage needs",
+          "bundling opportunities",
+        ],
+      },
+    },
+    {
+      stableKey: "ava.objection.core",
+      category: AvaPolicyCategory.OBJECTION_HANDLING,
+      title: "Objection handling limits",
+      description:
+        "Approved objection intents and attempt limits; final language remains configurable.",
+      configuration: {
+        maximumRecoveryAttempts: 3,
+      },
+    },
+    {
+      stableKey: "ava.cross-sell.core",
+      category: AvaPolicyCategory.CROSS_SELL,
+      title: "Cross-sell discovery",
+      description:
+        "Approved bundle, life, business, and rental-property discovery concepts.",
+      configuration: {
+        maximumBundleDeclines: 2,
+        bundle: {
+          introduceDuringDiscovery: true,
+          additionalDiscountsMayBeAvailable: true,
+          guaranteeSavings: false,
+        },
+        lifeDiscovery: {
+          askAboutSupplementalIncomeReplacementProtection: true,
+          finalLanguageApproved: false,
+        },
+        businessOwnership: {
+          briefDescriptionOnly: true,
+          deferCommercialUnderwriting: true,
+        },
+        rentalProperties: {
+          recordCountAndVolunteeredStructure: true,
+          deferProductStructure: true,
+        },
+      },
+    },
+    {
+      stableKey: "ava.callback.core",
+      category: AvaPolicyCategory.CALLBACK,
+      title: "Callback recovery",
+      description:
+        "Approved callback attempt and failed-transfer recovery rules.",
+      configuration: {
+        maximumSpecificTimeAttempts: 3,
+        createAfterFailedTransfer: true,
+        automaticCustomerContact: false,
+      },
+    },
+    {
+      stableKey: "ava.transfer.core",
+      category: AvaPolicyCategory.TRANSFER,
+      title: "Licensed-agent transfer",
+      description:
+        "Approved transfer conditions, timeout, warm introduction, and recovery rules.",
+      configuration: {
+        defaultAnswerTimeoutSeconds: 15,
+        immediateTransferConditions: [
+          "quote ready",
+          "agrees to licensed producer",
+          "asks for licensed agent",
+          "detailed coverage question",
+          "policy interpretation",
+          "coverage recommendation",
+          "binding question",
+          "underwriting question",
+          "licensed pricing question",
+        ],
+        missingIntakeBlocksTransfer: false,
+        suspectedFraudOrFakeBlocksTransfer: true,
+        warmIntroduction:
+          "Hi Sarah, it’s Ava. I have John Smith on the line ready for an auto and home quote.",
+        repeatExternalIntroductionInternally: false,
+        waitForAgentAcknowledgment: true,
+      },
+    },
+    {
+      stableKey: "ava.compliance.core",
+      category: AvaPolicyCategory.COMPLIANCE,
+      title: "Prohibited language and licensed boundaries",
+      description:
+        "Approved prohibited language and licensed-advice constraints.",
+      configuration: {
+        prohibitedLanguage: [
+          "guarantee savings",
+          "guarantee eligibility",
+          "guarantee coverage",
+          "hate speech",
+          "claim to be licensed",
+          "licensed coverage advice",
+          "pretend uncertainty is certainty",
+        ],
+      },
+    },
+  ];
+
+  const activePolicies = [];
+  for (const policyData of activePolicyData) {
+    const policy = await prisma.avaPolicy.create({
+      data: {
+        agencyId: agency.id,
+        ...policyData,
+        version: 1,
+        enabled: true,
+        effectiveDate: at("2026-07-27T16:00:00.000Z"),
+        status: OperatingPolicyStatus.ACTIVE,
+        approvalStatus: PolicyApprovalStatus.APPROVED,
+        authorId: policyAuthor.id,
+        reviewerId: policyReviewer.id,
+        submittedAt: at("2026-07-27T15:15:00.000Z"),
+        reviewedAt: at("2026-07-27T15:30:00.000Z"),
+        activatedAt: at("2026-07-27T16:00:00.000Z"),
+      },
+    });
+    activePolicies.push(policy);
+    await prisma.policyLifecycleEvent.create({
+      data: {
+        agencyId: agency.id,
+        policyId: policy.id,
+        action: PolicyLifecycleAction.ACTIVATED,
+        fromStatus: OperatingPolicyStatus.APPROVED,
+        toStatus: OperatingPolicyStatus.ACTIVE,
+        actorUserId: producer.id,
+        reason: "Seeded approved business-owner rule for development.",
+        occurredAt: at("2026-07-27T16:00:00.000Z"),
+      },
+    });
+  }
+
+  const objectionPolicy = activePolicies.find(
+    (policy) => policy.stableKey === "ava.objection.core",
+  )!;
+  const objectionRules = [
+    [
+      "too-expensive",
+      "Too expensive",
+      ObjectionIntentClassification.PRICE_CONCERN,
+    ],
+    [
+      "happy-current-company",
+      "Happy with current company",
+      ObjectionIntentClassification.INCUMBENT_LOYALTY,
+    ],
+    [
+      "call-next-month",
+      "Call me next month",
+      ObjectionIntentClassification.FUTURE_CALLBACK,
+    ],
+    [
+      "spouse-handles",
+      "My spouse handles insurance",
+      ObjectionIntentClassification.HOUSEHOLD_DECISION_MAKER,
+    ],
+    ["email-me", "Email me", ObjectionIntentClassification.EMAIL_PREFERENCE],
+    ["driving", "I am driving", ObjectionIntentClassification.UNSAFE_TO_TALK],
+    [
+      "phone-distrust",
+      "I do not trust phone calls",
+      ObjectionIntentClassification.TRUST_CONCERN,
+    ],
+    [
+      "already-quoted",
+      "I already received a quote",
+      ObjectionIntentClassification.EXISTING_QUOTE,
+    ],
+    [
+      "never-requested",
+      "I never requested a quote",
+      ObjectionIntentClassification.REQUEST_DISPUTE,
+    ],
+    ["remove-me", "Remove me", ObjectionIntentClassification.DO_NOT_CONTACT],
+    ["busy", "I am busy", ObjectionIntentClassification.TIME_CONSTRAINT],
+    [
+      "already-insured",
+      "I already have insurance",
+      ObjectionIntentClassification.CURRENTLY_INSURED,
+    ],
+  ] as const;
+  await prisma.objectionPolicyRule.createMany({
+    data: objectionRules.map(([key, label, intent]) => {
+      const approvedIntent =
+        key === "busy"
+          ? "Acknowledge the customer is busy, explain verification should only take a few minutes, and offer a later callback if now remains inconvenient."
+          : key === "call-next-month"
+            ? "Attempt up to three times to obtain a specific callback day and time."
+            : key === "already-insured"
+              ? "Ask when the current policy renews, offer a comparison, and do not immediately end the call."
+              : key === "remove-me"
+                ? "Stop objection handling, mark do-not-contact, prevent automated outreach, create a local CRM command plan, and audit."
+                : null;
+      return {
+        policyId: objectionPolicy.id,
+        objectionKey: key,
+        label,
+        intentClassification: intent,
+        approvedResponseVariants: approvedIntent
+          ? [{ type: "APPROVED_INTENT", content: approvedIntent }]
+          : [],
+        maximumAttempts:
+          key === "remove-me" ? 0 : key === "call-next-month" ? 3 : 3,
+        followUpAction:
+          key === "remove-me"
+            ? "MARK_DO_NOT_CONTACT"
+            : key === "call-next-month" || key === "busy"
+              ? "OFFER_CALLBACK"
+              : key === "already-insured"
+                ? "CONTINUE_DISCOVERY"
+                : "UNCONFIGURED",
+        transferEligible: key !== "remove-me",
+        callbackEligible:
+          key === "call-next-month" || key === "busy" || key === "driving",
+        terminalCondition:
+          key === "remove-me"
+            ? ObjectionTerminalCondition.DO_NOT_CONTACT
+            : key === "call-next-month" || key === "busy"
+              ? ObjectionTerminalCondition.OFFER_CALLBACK
+              : ObjectionTerminalCondition.CONTINUE_DISCOVERY,
+        complianceFlags: key === "remove-me" ? ["STOP_OUTREACH"] : [],
+        crmDisposition:
+          key === "remove-me"
+            ? "DO_NOT_CONTACT"
+            : approvedIntent
+              ? "CONFIGURED_INTENT"
+              : "PENDING_BUSINESS_OWNER_REVIEW",
+      };
+    }),
+  });
+
+  const reviewPolicy = await prisma.avaPolicy.create({
     data: {
       agencyId: agency.id,
-      stableKey: "ava.identity.core",
-      version: 1,
-      category: AvaPolicyCategory.IDENTITY,
-      enabled: true,
-      effectiveDate: at("2026-07-26T18:00:00.000Z"),
-      description:
-        "Established Ava identity constraints from the FICOS product requirements.",
+      stableKey: "ava.greeting.core",
+      version: 2,
+      category: AvaPolicyCategory.GREETING,
+      title: "Opening intent refinement",
+      description: "Development draft awaiting separate review.",
       configuration: {
-        assistantName: "Ava by FICOS",
-        isArtificialIntelligence: true,
-        mayClaimHuman: false,
-        agencyRelationshipDisclosureRequired: true,
+        openingIntent:
+          "Calling about the insurance quote the customer requested and verifying information so the agency can prepare the best available quote.",
       },
-      status: OperatingPolicyStatus.ACTIVE,
+      enabled: true,
+      status: OperatingPolicyStatus.SUBMITTED_FOR_REVIEW,
+      approvalStatus: PolicyApprovalStatus.PENDING,
+      authorId: policyAuthor.id,
+      submittedAt: at("2026-07-27T17:00:00.000Z"),
+    },
+  });
+  await prisma.policyLifecycleEvent.create({
+    data: {
+      agencyId: agency.id,
+      policyId: reviewPolicy.id,
+      action: PolicyLifecycleAction.SUBMITTED,
+      fromStatus: OperatingPolicyStatus.DRAFT,
+      toStatus: OperatingPolicyStatus.SUBMITTED_FOR_REVIEW,
+      actorUserId: policyAuthor.id,
+      reason: "Development policy submitted for independent review.",
+      occurredAt: at("2026-07-27T17:00:00.000Z"),
     },
   });
 
-  const unconfiguredPolicyCategories = [
-    AvaPolicyCategory.GREETING_STRATEGY,
-    AvaPolicyCategory.CONVERSATION_POLICY,
-    AvaPolicyCategory.ESCALATION_POLICY,
-    AvaPolicyCategory.TRANSFER_POLICY,
-    AvaPolicyCategory.CALLBACK_POLICY,
-    AvaPolicyCategory.OBJECTION_POLICY,
-    AvaPolicyCategory.COMPLIANCE_POLICY,
-    AvaPolicyCategory.CONVERSATION_GOAL,
-    AvaPolicyCategory.SUCCESS_METRIC,
-  ];
-  await prisma.avaPolicy.createMany({
-    data: unconfiguredPolicyCategories.map((category) => ({
+  await prisma.avaPolicy.create({
+    data: {
       agencyId: agency.id,
-      stableKey: `ava.${category.toLowerCase()}.unconfigured`,
+      stableKey: "ava.crm-notes.development",
       version: 1,
-      category,
-      enabled: false,
+      category: AvaPolicyCategory.CRM_NOTES,
+      title: "Structured CRM note mapping draft",
       description:
-        "Intentionally unconfigured Milestone 4 placeholder. No behavior rule is defined.",
+        "Draft mapping policy; final AgencyZoom field mappings remain unapproved.",
       configuration: {
-        configured: false,
-        placeholderOnly: true,
+        externalExecution: false,
+        finalMappingsApproved: false,
       },
+      enabled: false,
       status: OperatingPolicyStatus.DRAFT,
-    })),
+      approvalStatus: PolicyApprovalStatus.NOT_SUBMITTED,
+      authorId: policyAuthor.id,
+    },
+  });
+
+  const activeCompliance = activePolicies.find(
+    (policy) => policy.stableKey === "ava.compliance.core",
+  )!;
+  const scheduledCompliance = await prisma.avaPolicy.create({
+    data: {
+      agencyId: agency.id,
+      stableKey: "ava.compliance.core",
+      version: 2,
+      category: AvaPolicyCategory.COMPLIANCE,
+      title: "Prohibited language review copy",
+      description:
+        "Approved, scheduled development copy of the supplied prohibited-language policy.",
+      configuration: json(activeCompliance.configuration),
+      enabled: true,
+      effectiveDate: at("2026-08-15T14:00:00.000Z"),
+      status: OperatingPolicyStatus.SCHEDULED,
+      approvalStatus: PolicyApprovalStatus.APPROVED,
+      authorId: policyAuthor.id,
+      reviewerId: policyReviewer.id,
+      submittedAt: at("2026-07-27T17:10:00.000Z"),
+      reviewedAt: at("2026-07-27T17:20:00.000Z"),
+      scheduledAt: at("2026-07-27T17:30:00.000Z"),
+    },
+  });
+  await prisma.policyImpactPreview.create({
+    data: {
+      agencyId: agency.id,
+      policyId: scheduledCompliance.id,
+      generatedByUserId: policyReviewer.id,
+      policyContentRevision: scheduledCompliance.contentRevision,
+      activePolicyId: activeCompliance.id,
+      effectiveDate: scheduledCompliance.effectiveDate,
+      affectedAgencies: [agency.id],
+      affectedConversationStates: ["CONSENT_REVIEW", "DO_NOT_CONTACT"],
+      affectedObjections: ["remove-me"],
+      affectedTransferRules: [],
+      affectedCallbackRules: [],
+      affectedSimulations: ["remove-me", "hostile-customer"],
+      conflicts: [],
+      missingRequiredConfig: [],
+      rollbackTargetId: activeCompliance.id,
+      validationWarnings: [],
+      currentSimulationResults: [],
+      proposedSimulationResults: [],
+      behavioralDifferences: [],
+      validForActivation: true,
+      generatedAt: at("2026-07-27T17:25:00.000Z"),
+    },
   });
 
   const technicalTransitions: Array<
@@ -1424,7 +2016,7 @@ async function main() {
       createdAt: at("2026-07-26T19:11:00.000Z"),
     },
   });
-  await prisma.agencyZoomExecutionQueueItem.create({
+  const seededQueueItem = await prisma.agencyZoomExecutionQueueItem.create({
     data: {
       agencyId: agency.id,
       leadId: jennifer.id,
@@ -1441,7 +2033,7 @@ async function main() {
     },
   });
 
-  await prisma.licensedAgentHandoff.create({
+  const seededHandoff = await prisma.licensedAgentHandoff.create({
     data: {
       agencyId: agency.id,
       leadId: jennifer.id,
@@ -1467,12 +2059,328 @@ async function main() {
           executed: false,
         }),
       ),
-      status: HandoffStatus.WAITING,
+      status: HandoffStatus.PREPARED,
       assignedToUserId: producer.id,
       createdByUserId: owner.id,
       createdAt: at("2026-07-26T19:12:00.000Z"),
     },
   });
+
+  await prisma.agencyZoomExecutionQueueItem.update({
+    where: { id: seededQueueItem.id },
+    data: {
+      validationResult: {
+        valid: true,
+        missingRequiredValues: [],
+        externalExecutionAvailable: false,
+      },
+      reviewedByUserId: queueOperator.id,
+      reviewedAt: at("2026-07-27T18:05:00.000Z"),
+    },
+  });
+  await prisma.queueOperatorEvent.create({
+    data: {
+      agencyId: agency.id,
+      queueItemId: seededQueueItem.id,
+      action: "REVIEW",
+      fromStatus: ExecutionQueueStatus.QUEUED,
+      toStatus: ExecutionQueueStatus.QUEUED,
+      actorUserId: queueOperator.id,
+      reason: "Payload and validation inspected in the local queue.",
+      validation: {
+        valid: true,
+        externalExecutionAvailable: false,
+      },
+      metadata: {
+        simulatedOnly: true,
+        externalRequestSent: false,
+      },
+      occurredAt: at("2026-07-27T18:05:00.000Z"),
+    },
+  });
+
+  await prisma.handoffDispositionEvent.create({
+    data: {
+      agencyId: agency.id,
+      handoffId: seededHandoff.id,
+      fromStatus: HandoffStatus.PREPARED,
+      toStatus: HandoffStatus.DIALING_AGENCY,
+      actorUserId: producer.id,
+      reason: "Simulated disposition progression for operator review.",
+      attemptedDestination: "(214) 555-0142",
+      metadata: {
+        simulated: true,
+        liveTransferPerformed: false,
+      },
+      occurredAt: at("2026-07-27T18:10:00.000Z"),
+    },
+  });
+  await prisma.licensedAgentHandoff.update({
+    where: { id: seededHandoff.id },
+    data: {
+      status: HandoffStatus.DIALING_AGENCY,
+      attemptedDestination: "(214) 555-0142",
+    },
+  });
+
+  const failedTransferCallback = await prisma.callbackRecord.create({
+    data: {
+      agencyId: agency.id,
+      leadId: elenaPlan.plan.leadId,
+      workflowId: null,
+      status: CallbackStatus.ASSIGNED,
+      customerRequestedAt: at("2026-07-28T20:30:00.000Z"),
+      timezone: "America/Chicago",
+      reason: "Agency did not answer the simulated transfer within 15 seconds.",
+      assignedToUserId: producer.id,
+      preferredCommunicationMethod: ContactMethod.PHONE,
+      notes:
+        "Recoverable local simulation; no customer call or external notification occurred.",
+      agencyZoomCommandReferences: [
+        {
+          commandType: "CREATE_AGENCY_ZOOM_TASK",
+          lifecycle: "RECOMMENDED",
+          executed: false,
+        },
+      ],
+      createdByUserId: producer.id,
+      statusEvents: {
+        create: {
+          agencyId: agency.id,
+          fromStatus: CallbackStatus.REQUESTED,
+          toStatus: CallbackStatus.ASSIGNED,
+          actorUserId: producer.id,
+          reason: "Callback assigned after simulated no-answer transfer.",
+          occurredAt: at("2026-07-27T18:16:00.000Z"),
+        },
+      },
+    },
+  });
+  await prisma.licensedAgentHandoff.create({
+    data: {
+      agencyId: agency.id,
+      leadId: elenaPlan.plan.leadId,
+      decisionPlanId: elenaPlan.plan.id,
+      reason: "Simulated agency no-answer transfer.",
+      urgency: HandoffUrgency.PRIORITY,
+      summary:
+        "Auto quote lead requested a licensed producer; simulated agency destination did not answer.",
+      completedIntake: { auto: "PARTIAL" },
+      missingInformation: elenaPlan.output.missingInformation,
+      customerPreferences: { callbackConfirmed: true },
+      plannedAgencyZoomActions: [
+        {
+          commandType: "CREATE_AGENCY_ZOOM_TASK",
+          lifecycle: "RECOMMENDED",
+          executed: false,
+        },
+      ],
+      status: HandoffStatus.CALLBACK_REQUIRED,
+      attemptedDestination: "(214) 555-0142",
+      customerStatus: "Waiting for callback",
+      failureReason: "No agency representative answered within 15 seconds.",
+      retryEligible: true,
+      callbackId: failedTransferCallback.id,
+      assignedToUserId: producer.id,
+      createdByUserId: producer.id,
+      createdAt: at("2026-07-27T18:15:00.000Z"),
+    },
+  });
+
+  await prisma.structuredCrmNote.createMany({
+    data: [
+      {
+        agencyId: agency.id,
+        leadId: jennifer.id,
+        workflowId: workflow.id,
+        category: StructuredNoteCategory.BUNDLE_OPPORTUNITY,
+        structuredFields: {
+          products: ["AUTO", "HOME"],
+          source: "deterministic decision plan",
+        },
+        summary: "Auto and home bundle opportunity identified.",
+        confidence: NoteConfidence.HIGH,
+        customerConfirmed: false,
+        agencyVisible: true,
+        agencyZoomCommandMapping: {
+          commandType: "ADD_AGENCY_ZOOM_NOTE",
+          lifecycle: "RECOMMENDED",
+          executed: false,
+        },
+        creatorType: ActorType.SYSTEM,
+        createdAt: at("2026-07-27T18:20:00.000Z"),
+      },
+      {
+        agencyId: agency.id,
+        leadId: elenaPlan.plan.leadId,
+        category: StructuredNoteCategory.CALLBACK_REQUEST,
+        structuredFields: {
+          requestedAt: "2026-07-28T15:30:00-05:00",
+          timezone: "America/Chicago",
+        },
+        summary: "Callback requested after simulated transfer timeout.",
+        confidence: NoteConfidence.HIGH,
+        customerConfirmed: true,
+        agencyVisible: true,
+        agencyZoomCommandMapping: {
+          commandType: "CREATE_AGENCY_ZOOM_TASK",
+          lifecycle: "RECOMMENDED",
+          executed: false,
+        },
+        creatorType: ActorType.SYSTEM,
+        createdAt: at("2026-07-27T18:21:00.000Z"),
+      },
+    ],
+  });
+
+  const retentionPolicies = await Promise.all(
+    [
+      [
+        "retention.calls",
+        "Call",
+        DataClassification.CUSTOMER_PERSONAL_INFORMATION,
+        365,
+      ],
+      [
+        "retention.transcripts",
+        "TranscriptEntry",
+        DataClassification.TRANSCRIPT,
+        180,
+      ],
+      [
+        "retention.memory",
+        "ConversationMemoryEntry",
+        DataClassification.SENSITIVE_INSURANCE_INFORMATION,
+        365,
+      ],
+      [
+        "retention.callbacks",
+        "CallbackRecord",
+        DataClassification.CUSTOMER_PERSONAL_INFORMATION,
+        365,
+      ],
+      [
+        "retention.handoffs",
+        "LicensedAgentHandoff",
+        DataClassification.SENSITIVE_INSURANCE_INFORMATION,
+        365,
+      ],
+      ["retention.audit", "AuditEvent", DataClassification.AUDIT_RECORD, 2555],
+      [
+        "retention.provider-events",
+        "ProviderEvent",
+        DataClassification.CONFIDENTIAL,
+        365,
+      ],
+      [
+        "retention.crm-payloads",
+        "AgencyZoomExecutionQueueItem",
+        DataClassification.SENSITIVE_INSURANCE_INFORMATION,
+        365,
+      ],
+    ].map(async ([stableKey, recordType, classification, retentionDays]) =>
+      prisma.retentionPolicy.create({
+        data: {
+          agencyId: agency.id,
+          stableKey: stableKey as string,
+          version: 1,
+          recordType: recordType as string,
+          classification: classification as DataClassification,
+          retentionDays: retentionDays as number,
+          description:
+            "Development retention metadata for eligibility preview only; automatic deletion is disabled.",
+        },
+      }),
+    ),
+  );
+  const callbackRetention = retentionPolicies.find(
+    (policy) => policy.stableKey === "retention.callbacks",
+  )!;
+  await prisma.retentionMetadata.create({
+    data: {
+      agencyId: agency.id,
+      entityType: "CallbackRecord",
+      entityId: failedTransferCallback.id,
+      classification: DataClassification.CUSTOMER_PERSONAL_INFORMATION,
+      retentionPolicyKey: callbackRetention.stableKey,
+      retentionStartDate: at("2026-07-27T18:16:00.000Z"),
+      scheduledDeletionDate: at("2027-07-27T18:16:00.000Z"),
+      legalHold: false,
+      deletionStatus: RetentionDeletionStatus.NOT_ELIGIBLE,
+      redactionStatus: RetentionRedactionStatus.NOT_REQUIRED,
+    },
+  });
+
+  const simulationPolicySet = Object.fromEntries(
+    activePolicies.map((policy) => [
+      policy.stableKey,
+      policy.configuration as Record<string, unknown>,
+    ]),
+  );
+  const simulationReports =
+    await runDeterministicSimulations(simulationPolicySet);
+  const simulationRun = await prisma.simulationRun.create({
+    data: {
+      agencyId: agency.id,
+      status: SimulationRunStatus.COMPLETED,
+      label: "Milestone 5 approved-policy regression",
+      policySnapshot: json(simulationPolicySet),
+      startedAt: at("2026-07-27T18:30:00.000Z"),
+      completedAt: at("2026-07-27T18:31:00.000Z"),
+      createdByUserId: queueOperator.id,
+    },
+  });
+  for (const [index, report] of simulationReports.entries()) {
+    const session = await prisma.simulatedProviderSession.create({
+      data: {
+        agencyId: agency.id,
+        leadId: index < 12 ? jennifer.id : null,
+        simulationRunId: simulationRun.id,
+        scenarioKey: report.scenarioKey,
+        scenarioName: report.scenarioName,
+        status: report.passed
+          ? SimulationScenarioStatus.PASSED
+          : SimulationScenarioStatus.FAILED,
+        report: json(report),
+        artifacts: json(report.artifacts),
+        externalCallsMade: false,
+        externalCrmWrites: false,
+        aiModelContacted: false,
+        startedAt: at(
+          `2026-07-27T18:30:${String(index).padStart(2, "0")}.000Z`,
+        ),
+        completedAt: at(
+          `2026-07-27T18:30:${String(index).padStart(2, "0")}.500Z`,
+        ),
+      },
+    });
+    for (const [eventIndex, event] of report.providerEvents.entries()) {
+      await prisma.providerEvent.create({
+        data: {
+          agencyId: agency.id,
+          simulationSessionId: session.id,
+          providerKind: ProviderKind[event.provider],
+          externalEventId: `SIM-${index}-${eventIndex}`,
+          eventType: event.eventType,
+          status: event.duplicateIgnored
+            ? ProviderEventStatus.DUPLICATE_IGNORED
+            : ProviderEventStatus.ACCEPTED,
+          retryClassification:
+            ProviderRetryClassification[
+              event.retryClassification as keyof typeof ProviderRetryClassification
+            ] ?? ProviderRetryClassification.OPERATOR_REVIEW,
+          payload: {
+            simulated: true,
+            externalProviderContacted: false,
+          },
+          idempotencyKey: `${simulationRun.id}:${event.idempotencyKey}:${eventIndex}`,
+          occurredAt: at("2026-07-27T18:30:30.000Z"),
+        },
+      });
+    }
+  }
+
+  await restoreImmutableTriggers();
 
   await prisma.timelineEvent.createMany({
     data: [
@@ -1510,7 +2418,7 @@ async function main() {
   });
 
   console.log(
-    "Seeded 3 users, 2 isolated Texas agencies, 12 leads, 4 deterministic plans, 10 prompt assets, 10 Ava policy records (only identity active), technical transition rules, a local workflow, append-only memory, 2 pending approvals, a local-only AgencyZoom queue item, a structured handoff, and immutable audit/timeline history.",
+    "Seeded 7 development users, 2 isolated Texas agencies, explicit permissions, approved Ava policies, 12 objection types, operational callbacks and handoffs, local queue review, 15 deterministic simulations, provider events, retention metadata, and all Milestone 1–4 foundation data. No external provider was contacted.",
   );
 }
 

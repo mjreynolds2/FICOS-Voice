@@ -1,6 +1,7 @@
 import {
   Activity,
   Bot,
+  FileSliders,
   LayoutDashboard,
   LogOut,
   Settings,
@@ -23,7 +24,18 @@ const navigation = [
     icon: Activity,
     active: false,
   },
-  { label: "Ava", href: "/dashboard#integrations", icon: Bot, active: false },
+  {
+    label: "Policy operations",
+    href: "/dashboard/operations",
+    icon: FileSliders,
+    active: false,
+  },
+  {
+    label: "Ava plans",
+    href: "/dashboard#integrations",
+    icon: Bot,
+    active: false,
+  },
 ];
 
 export function DashboardShell({ children }: { children: React.ReactNode }) {
@@ -80,12 +92,20 @@ export function DashboardShell({ children }: { children: React.ReactNode }) {
       <div className="min-w-0">
         <header className="flex items-center justify-between border-b border-[var(--line)] bg-[var(--brand-strong)] px-5 py-3 lg:hidden">
           <Brand />
-          <Link
-            href="/dashboard#leads"
-            className="focus-ring rounded-lg border border-white/15 px-3 py-1.5 text-xs font-semibold text-white"
-          >
-            Leads
-          </Link>
+          <div className="flex gap-2">
+            <Link
+              href="/dashboard/operations"
+              className="focus-ring rounded-lg border border-white/15 px-3 py-1.5 text-xs font-semibold text-white"
+            >
+              Operations
+            </Link>
+            <Link
+              href="/dashboard#leads"
+              className="focus-ring rounded-lg border border-white/15 px-3 py-1.5 text-xs font-semibold text-white"
+            >
+              Leads
+            </Link>
+          </div>
         </header>
         {children}
       </div>
