@@ -14,6 +14,18 @@ enum AgencyRole {
   MEMBER
 }
 
+enum AgencyPermission {
+  POLICY_AUTHOR
+  POLICY_REVIEWER
+  POLICY_ADMINISTRATOR
+  POLICY_EMERGENCY_OVERRIDE
+  QUEUE_OPERATOR
+  HANDOFF_OPERATOR
+  CALLBACK_OPERATOR
+  RETENTION_REVIEWER
+  SIMULATION_OPERATOR
+}
+
 enum LeadStatus {
   NEW
   CONTACTED
@@ -149,21 +161,54 @@ enum CommandExecutionTiming {
 
 enum AvaPolicyCategory {
   IDENTITY
-  GREETING_STRATEGY
-  CONVERSATION_POLICY
-  ESCALATION_POLICY
-  TRANSFER_POLICY
-  CALLBACK_POLICY
-  OBJECTION_POLICY
-  COMPLIANCE_POLICY
-  CONVERSATION_GOAL
-  SUCCESS_METRIC
+  GREETING
+  CONVERSATION
+  VERIFICATION
+  DISCOVERY
+  OBJECTION_HANDLING
+  CROSS_SELL
+  CALLBACK
+  TRANSFER
+  ESCALATION
+  COMPLIANCE
+  CLOSING
+  CRM_NOTES
+  SUCCESS_MEASUREMENT
 }
 
 enum OperatingPolicyStatus {
   DRAFT
+  SUBMITTED_FOR_REVIEW
+  CHANGES_REQUESTED
+  APPROVED
+  SCHEDULED
   ACTIVE
+  SUPERSEDED
   RETIRED
+  REJECTED
+}
+
+enum PolicyApprovalStatus {
+  NOT_SUBMITTED
+  PENDING
+  CHANGES_REQUESTED
+  APPROVED
+  REJECTED
+}
+
+enum PolicyLifecycleAction {
+  CREATED
+  UPDATED
+  SUBMITTED
+  CHANGES_REQUESTED
+  APPROVED
+  REJECTED
+  SCHEDULED
+  ACTIVATED
+  SUPERSEDED
+  RETIRED
+  ROLLBACK_CREATED
+  EMERGENCY_OVERRIDE
 }
 
 enum ConversationState {
@@ -212,13 +257,27 @@ enum ApprovalDecisionType {
 }
 
 enum ExecutionQueueStatus {
+  REVIEW_REQUIRED
   QUEUED
   APPROVED
   EXECUTING
   COMPLETED
   FAILED
+  REJECTED
+  ON_HOLD
   CANCELLED
   RETRY_PENDING
+}
+
+enum QueueOperatorAction {
+  REVIEW
+  APPROVE
+  REJECT
+  CANCEL
+  RETRY
+  MARK_FAILED
+  PLACE_ON_HOLD
+  RELEASE_HOLD
 }
 
 enum HandoffUrgency {
@@ -228,9 +287,19 @@ enum HandoffUrgency {
 }
 
 enum HandoffStatus {
-  WAITING
+  PREPARED
+  DIALING_AGENCY
+  AGENCY_ANSWERED
+  INTRODUCED
   ACCEPTED
+  CUSTOMER_CONNECTED
+  AVA_DISCONNECTED
   COMPLETED
+  NO_ANSWER
+  REJECTED_BY_AGENCY
+  CUSTOMER_DISCONNECTED
+  TECHNICAL_FAILURE
+  CALLBACK_REQUIRED
   CANCELLED
 }
 
@@ -241,6 +310,145 @@ enum ConversationMemoryCategory {
   COMMUNICATION_PREFERENCE
   DISCUSSION_HISTORY
   UNRESOLVED_QUESTION
+}
+
+enum CallbackStatus {
+  REQUESTED
+  SCHEDULED
+  ASSIGNED
+  DUE_SOON
+  DUE
+  ATTEMPTED
+  REACHED
+  RESCHEDULED
+  COMPLETED
+  CANCELLED
+  FAILED
+  EXPIRED
+}
+
+enum CallbackAttemptOutcome {
+  NO_ANSWER
+  REACHED
+  BUSY
+  VOICEMAIL
+  FAILED
+  RESCHEDULED
+}
+
+enum ObjectionIntentClassification {
+  PRICE_CONCERN
+  INCUMBENT_LOYALTY
+  FUTURE_CALLBACK
+  HOUSEHOLD_DECISION_MAKER
+  EMAIL_PREFERENCE
+  UNSAFE_TO_TALK
+  TRUST_CONCERN
+  EXISTING_QUOTE
+  REQUEST_DISPUTE
+  DO_NOT_CONTACT
+  TIME_CONSTRAINT
+  CURRENTLY_INSURED
+}
+
+enum ObjectionTerminalCondition {
+  CONTINUE_DISCOVERY
+  OFFER_CALLBACK
+  TRANSFER_IF_REQUESTED
+  STOP_DISCOVERY
+  DO_NOT_CONTACT
+}
+
+enum StructuredNoteCategory {
+  TEEN_DRIVER
+  GOOD_STUDENT_DISCOUNT_OPPORTUNITY
+  SR_22
+  PRIOR_CLAIMS
+  DOG_OR_ANIMAL
+  MILITARY_OR_VETERAN
+  NEW_HOME_PURCHASE
+  NEW_CONSTRUCTION
+  BUSINESS_OWNER
+  RENTAL_PROPERTY_OWNER
+  EXISTING_CARRIER
+  RENEWAL_DATE
+  OCCUPATION_DISCOUNT_OPPORTUNITY
+  BUNDLE_OPPORTUNITY
+  LIFE_INCOME_REPLACEMENT_OPPORTUNITY
+  LICENSED_QUESTION_TRANSFER
+  CUSTOMER_HOSTILITY
+  SUSPECTED_FAKE_INFORMATION
+  CALLBACK_REQUEST
+  DO_NOT_CONTACT_REQUEST
+}
+
+enum NoteConfidence {
+  LOW
+  MEDIUM
+  HIGH
+}
+
+enum ProviderKind {
+  TELEPHONY
+  REALTIME_VOICE
+  CRM
+}
+
+enum ProviderEventStatus {
+  ACCEPTED
+  DUPLICATE_IGNORED
+  FAILED
+}
+
+enum ProviderRetryClassification {
+  NEVER
+  SAFE_IMMEDIATE
+  SAFE_WITH_BACKOFF
+  OPERATOR_REVIEW
+}
+
+enum SimulationRunStatus {
+  RUNNING
+  COMPLETED
+  FAILED
+}
+
+enum SimulationScenarioStatus {
+  PASSED
+  FAILED
+}
+
+enum TransferConfigurationScope {
+  SYSTEM
+  DISTRICT
+  AGENCY
+}
+
+enum DataClassification {
+  PUBLIC
+  INTERNAL
+  CONFIDENTIAL
+  CUSTOMER_PERSONAL_INFORMATION
+  SENSITIVE_INSURANCE_INFORMATION
+  AUTHENTICATION_SECRET
+  PROVIDER_CREDENTIAL
+  CALL_AUDIO
+  TRANSCRIPT
+  AUDIT_RECORD
+}
+
+enum RetentionDeletionStatus {
+  NOT_ELIGIBLE
+  ELIGIBLE
+  PENDING_REVIEW
+  BLOCKED
+  DELETED
+}
+
+enum RetentionRedactionStatus {
+  NOT_REQUIRED
+  PENDING
+  REDACTED
 }
 
 enum CallStatus {
@@ -323,6 +531,27 @@ enum AuditEventType {
   EXECUTION_QUEUE_UPDATED
   HANDOFF_CREATED
   CONVERSATION_MEMORY_RECORDED
+  POLICY_CREATED
+  POLICY_UPDATED
+  POLICY_SUBMITTED
+  POLICY_REVIEWED
+  POLICY_SCHEDULED
+  POLICY_ACTIVATED
+  POLICY_SUPERSEDED
+  POLICY_RETIRED
+  POLICY_ROLLBACK_CREATED
+  POLICY_IMPACT_PREVIEWED
+  PERMISSION_GRANTED
+  PERMISSION_REVOKED
+  HANDOFF_DISPOSITION_CHANGED
+  CALLBACK_CREATED
+  CALLBACK_STATUS_CHANGED
+  CALLBACK_ATTEMPT_RECORDED
+  STRUCTURED_NOTE_CREATED
+  PROVIDER_EVENT_RECORDED
+  PROVIDER_EVENT_DUPLICATE_IGNORED
+  SIMULATION_RUN_COMPLETED
+  RETENTION_PREVIEW_GENERATED
 }
 
 enum TimelineEventType {
@@ -354,6 +583,12 @@ enum TimelineEventType {
   EXECUTION_QUEUE_UPDATED
   HANDOFF_CREATED
   CONVERSATION_MEMORY_RECORDED
+  HANDOFF_DISPOSITION_CHANGED
+  CALLBACK_CREATED
+  CALLBACK_STATUS_CHANGED
+  CALLBACK_ATTEMPT_RECORDED
+  STRUCTURED_NOTE_CREATED
+  SIMULATION_RUN_COMPLETED
 }
 
 enum TaskType {
@@ -382,68 +617,131 @@ enum IdempotencyStatus {
 }
 
 model User {
-  id                      String                        @id @default(cuid())
-  email                   String                        @unique
-  name                    String
-  createdAt               DateTime                      @default(now())
-  updatedAt               DateTime                      @updatedAt
-  memberships             AgencyMembership[]
-  assignedLeads           Lead[]                        @relation("LeadAssignee")
-  capturedConsents        ConsentRecord[]               @relation("ConsentCapturedBy")
-  initiatedCalls          Call[]                        @relation("CallInitiatedBy")
-  authoredAuditEvents     AuditEvent[]                  @relation("AuditActorUser")
-  authoredTimelineEvents  TimelineEvent[]               @relation("TimelineActorUser")
-  assignedTasks           Task[]                        @relation("TaskAssignee")
-  generatedDecisionPlans  DecisionPlan[]                @relation("DecisionPlanGeneratedBy")
-  createdWorkflows        ConversationWorkflow[]        @relation("ConversationWorkflowCreatedBy")
-  conversationTransitions ConversationStateTransition[] @relation("ConversationTransitionActor")
-  requestedApprovals      ApprovalRequest[]             @relation("ApprovalRequestedBy")
-  approvalDecisions       ApprovalDecision[]            @relation("ApprovalDecidedBy")
-  createdHandoffs         LicensedAgentHandoff[]        @relation("HandoffCreatedBy")
-  assignedHandoffs        LicensedAgentHandoff[]        @relation("HandoffAssignedTo")
-  conversationMemory      ConversationMemoryEntry[]     @relation("ConversationMemoryCapturedBy")
+  id                       String                         @id @default(cuid())
+  email                    String                         @unique
+  name                     String
+  createdAt                DateTime                       @default(now())
+  updatedAt                DateTime                       @updatedAt
+  memberships              AgencyMembership[]
+  assignedLeads            Lead[]                         @relation("LeadAssignee")
+  capturedConsents         ConsentRecord[]                @relation("ConsentCapturedBy")
+  initiatedCalls           Call[]                         @relation("CallInitiatedBy")
+  authoredAuditEvents      AuditEvent[]                   @relation("AuditActorUser")
+  authoredTimelineEvents   TimelineEvent[]                @relation("TimelineActorUser")
+  assignedTasks            Task[]                         @relation("TaskAssignee")
+  generatedDecisionPlans   DecisionPlan[]                 @relation("DecisionPlanGeneratedBy")
+  createdWorkflows         ConversationWorkflow[]         @relation("ConversationWorkflowCreatedBy")
+  conversationTransitions  ConversationStateTransition[]  @relation("ConversationTransitionActor")
+  requestedApprovals       ApprovalRequest[]              @relation("ApprovalRequestedBy")
+  approvalDecisions        ApprovalDecision[]             @relation("ApprovalDecidedBy")
+  createdHandoffs          LicensedAgentHandoff[]         @relation("HandoffCreatedBy")
+  assignedHandoffs         LicensedAgentHandoff[]         @relation("HandoffAssignedTo")
+  conversationMemory       ConversationMemoryEntry[]      @relation("ConversationMemoryCapturedBy")
+  grantedPermissions       AgencyPermissionGrant[]        @relation("PermissionGrantedBy")
+  authoredPolicies         AvaPolicy[]                    @relation("PolicyAuthor")
+  reviewedPolicies         AvaPolicy[]                    @relation("PolicyReviewer")
+  policyLifecycleEvents    PolicyLifecycleEvent[]         @relation("PolicyLifecycleActor")
+  policyImpactPreviews     PolicyImpactPreview[]          @relation("PolicyPreviewGeneratedBy")
+  queueReviews             AgencyZoomExecutionQueueItem[] @relation("QueueReviewedBy")
+  queueOperatorEvents      QueueOperatorEvent[]           @relation("QueueOperatorActor")
+  handoffDispositionEvents HandoffDispositionEvent[]      @relation("HandoffDispositionActor")
+  acceptedHandoffs         LicensedAgentHandoff[]         @relation("HandoffAcceptedBy")
+  createdCallbacks         CallbackRecord[]               @relation("CallbackCreatedBy")
+  assignedCallbacks        CallbackRecord[]               @relation("CallbackAssignedTo")
+  callbackStatusEvents     CallbackStatusEvent[]          @relation("CallbackStatusActor")
+  callbackAttempts         CallbackAttempt[]              @relation("CallbackAttemptActor")
+  structuredNotes          StructuredCrmNote[]            @relation("StructuredNoteCreatedBy")
+  simulationRuns           SimulationRun[]                @relation("SimulationRunCreatedBy")
+  retentionPreviews        RetentionEligibilityPreview[]  @relation("RetentionPreviewGeneratedBy")
 }
 
 model Agency {
-  id                      String                         @id @default(cuid())
-  name                    String
-  slug                    String                         @unique
-  phone                   String?
-  timezone                String                         @default("America/Chicago")
-  createdAt               DateTime                       @default(now())
-  updatedAt               DateTime                       @updatedAt
-  memberships             AgencyMembership[]
-  leads                   Lead[]
-  consentRecords          ConsentRecord[]
-  calls                   Call[]
-  auditEvents             AuditEvent[]
-  timelineEvents          TimelineEvent[]
-  tasks                   Task[]
-  idempotencyRecords      IdempotencyRecord[]
-  decisionPlans           DecisionPlan[]
-  promptAssets            PromptAsset[]
-  avaPolicies             AvaPolicy[]
-  transitionRules         ConversationTransitionRule[]
-  conversationWorkflows   ConversationWorkflow[]
-  conversationTransitions ConversationStateTransition[]
-  approvalRequests        ApprovalRequest[]
-  approvalDecisions       ApprovalDecision[]
-  executionQueue          AgencyZoomExecutionQueueItem[]
-  handoffs                LicensedAgentHandoff[]
-  conversationMemory      ConversationMemoryEntry[]
+  id                       String                         @id @default(cuid())
+  name                     String
+  slug                     String                         @unique
+  phone                    String?
+  timezone                 String                         @default("America/Chicago")
+  createdAt                DateTime                       @default(now())
+  updatedAt                DateTime                       @updatedAt
+  memberships              AgencyMembership[]
+  leads                    Lead[]
+  consentRecords           ConsentRecord[]
+  calls                    Call[]
+  auditEvents              AuditEvent[]
+  timelineEvents           TimelineEvent[]
+  tasks                    Task[]
+  idempotencyRecords       IdempotencyRecord[]
+  decisionPlans            DecisionPlan[]
+  promptAssets             PromptAsset[]
+  avaPolicies              AvaPolicy[]
+  transitionRules          ConversationTransitionRule[]
+  conversationWorkflows    ConversationWorkflow[]
+  conversationTransitions  ConversationStateTransition[]
+  approvalRequests         ApprovalRequest[]
+  approvalDecisions        ApprovalDecision[]
+  executionQueue           AgencyZoomExecutionQueueItem[]
+  handoffs                 LicensedAgentHandoff[]
+  conversationMemory       ConversationMemoryEntry[]
+  districtId               String?
+  district                 District?                      @relation(fields: [districtId], references: [id], onDelete: SetNull)
+  permissionGrants         AgencyPermissionGrant[]
+  policyLifecycleEvents    PolicyLifecycleEvent[]
+  policyImpactPreviews     PolicyImpactPreview[]
+  transferConfigurations   TransferTimeoutConfiguration[]
+  queueOperatorEvents      QueueOperatorEvent[]
+  handoffDispositionEvents HandoffDispositionEvent[]
+  callbacks                CallbackRecord[]
+  callbackStatusEvents     CallbackStatusEvent[]
+  callbackAttempts         CallbackAttempt[]
+  structuredNotes          StructuredCrmNote[]
+  providerEvents           ProviderEvent[]
+  simulationRuns           SimulationRun[]
+  simulationSessions       SimulatedProviderSession[]
+  retentionPolicies        RetentionPolicy[]
+  retentionMetadata        RetentionMetadata[]
+  retentionPreviews        RetentionEligibilityPreview[]
+
+  @@index([districtId])
 }
 
 model AgencyMembership {
-  id        String     @id @default(cuid())
-  userId    String
-  agencyId  String
-  role      AgencyRole
-  createdAt DateTime   @default(now())
-  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-  agency    Agency     @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  id          String                  @id @default(cuid())
+  userId      String
+  agencyId    String
+  role        AgencyRole
+  createdAt   DateTime                @default(now())
+  user        User                    @relation(fields: [userId], references: [id], onDelete: Cascade)
+  agency      Agency                  @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  permissions AgencyPermissionGrant[]
 
   @@unique([userId, agencyId])
   @@index([agencyId, role])
+}
+
+model AgencyPermissionGrant {
+  id              String           @id @default(cuid())
+  agencyId        String
+  membershipId    String
+  permission      AgencyPermission
+  grantedByUserId String
+  reason          String
+  grantedAt       DateTime         @default(now())
+  revokedAt       DateTime?
+  agency          Agency           @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  membership      AgencyMembership @relation(fields: [membershipId], references: [id], onDelete: Cascade)
+  grantedByUser   User             @relation("PermissionGrantedBy", fields: [grantedByUserId], references: [id], onDelete: Restrict)
+
+  @@unique([membershipId, permission])
+  @@index([agencyId, permission, revokedAt])
+}
+
+model District {
+  id                     String                         @id @default(cuid())
+  key                    String                         @unique
+  name                   String
+  createdAt              DateTime                       @default(now())
+  agencies               Agency[]
+  transferConfigurations TransferTimeoutConfiguration[]
 }
 
 model Lead {
@@ -483,6 +781,9 @@ model Lead {
   executionQueue          AgencyZoomExecutionQueueItem[]
   handoffs                LicensedAgentHandoff[]
   conversationMemory      ConversationMemoryEntry[]
+  callbacks               CallbackRecord[]
+  structuredNotes         StructuredCrmNote[]
+  simulationSessions      SimulatedProviderSession[]
 
   @@index([agencyId, status])
   @@index([agencyId, archivedAt])
@@ -911,24 +1212,117 @@ model PlannedAgencyZoomCommand {
 }
 
 model AvaPolicy {
-  id             String                @id @default(cuid())
-  agencyId       String
-  stableKey      String
-  version        Int
-  category       AvaPolicyCategory
-  enabled        Boolean               @default(false)
-  effectiveDate  DateTime?
-  description    String
-  configuration  Json
-  status         OperatingPolicyStatus @default(DRAFT)
-  supersededById String?
-  createdAt      DateTime              @default(now())
-  agency         Agency                @relation(fields: [agencyId], references: [id], onDelete: Cascade)
-  supersededBy   AvaPolicy?            @relation("AvaPolicySupersession", fields: [supersededById], references: [id], onDelete: SetNull)
-  supersedes     AvaPolicy[]           @relation("AvaPolicySupersession")
+  id               String                 @id @default(cuid())
+  agencyId         String
+  stableKey        String
+  version          Int
+  category         AvaPolicyCategory
+  title            String                 @default("")
+  enabled          Boolean                @default(false)
+  effectiveDate    DateTime?
+  expirationDate   DateTime?
+  description      String
+  configuration    Json
+  status           OperatingPolicyStatus  @default(DRAFT)
+  approvalStatus   PolicyApprovalStatus   @default(NOT_SUBMITTED)
+  authorId         String?
+  reviewerId       String?
+  submittedAt      DateTime?
+  reviewedAt       DateTime?
+  scheduledAt      DateTime?
+  activatedAt      DateTime?
+  supersededById   String?
+  rollbackOfId     String?
+  contentRevision  Int                    @default(1)
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @default(now()) @updatedAt
+  agency           Agency                 @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  author           User?                  @relation("PolicyAuthor", fields: [authorId], references: [id], onDelete: Restrict)
+  reviewer         User?                  @relation("PolicyReviewer", fields: [reviewerId], references: [id], onDelete: SetNull)
+  supersededBy     AvaPolicy?             @relation("AvaPolicySupersession", fields: [supersededById], references: [id], onDelete: SetNull)
+  supersedes       AvaPolicy[]            @relation("AvaPolicySupersession")
+  rollbackOf       AvaPolicy?             @relation("AvaPolicyRollback", fields: [rollbackOfId], references: [id], onDelete: SetNull)
+  rollbackVersions AvaPolicy[]            @relation("AvaPolicyRollback")
+  lifecycleEvents  PolicyLifecycleEvent[]
+  impactPreviews   PolicyImpactPreview[]
+  objectionRules   ObjectionPolicyRule[]
 
   @@unique([agencyId, stableKey, version])
   @@index([agencyId, category, status, enabled])
+  @@index([agencyId, approvalStatus, createdAt])
+  @@index([authorId, status])
+}
+
+model PolicyLifecycleEvent {
+  id          String                 @id @default(cuid())
+  agencyId    String
+  policyId    String
+  action      PolicyLifecycleAction
+  fromStatus  OperatingPolicyStatus?
+  toStatus    OperatingPolicyStatus
+  actorUserId String
+  reason      String
+  metadata    Json?
+  occurredAt  DateTime               @default(now())
+  createdAt   DateTime               @default(now())
+  agency      Agency                 @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  policy      AvaPolicy              @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  actorUser   User                   @relation("PolicyLifecycleActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([policyId, occurredAt])
+  @@index([agencyId, occurredAt])
+}
+
+model PolicyImpactPreview {
+  id                         String    @id @default(cuid())
+  agencyId                   String
+  policyId                   String
+  generatedByUserId          String
+  policyContentRevision      Int
+  activePolicyId             String?
+  effectiveDate              DateTime?
+  affectedAgencies           Json
+  affectedConversationStates Json
+  affectedObjections         Json
+  affectedTransferRules      Json
+  affectedCallbackRules      Json
+  affectedSimulations        Json
+  conflicts                  Json
+  missingRequiredConfig      Json
+  rollbackTargetId           String?
+  validationWarnings         Json
+  currentSimulationResults   Json
+  proposedSimulationResults  Json
+  behavioralDifferences      Json
+  validForActivation         Boolean
+  generatedAt                DateTime  @default(now())
+  agency                     Agency    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  policy                     AvaPolicy @relation(fields: [policyId], references: [id], onDelete: Cascade)
+  generatedByUser            User      @relation("PolicyPreviewGeneratedBy", fields: [generatedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([agencyId, generatedAt])
+  @@index([policyId, generatedAt])
+}
+
+model ObjectionPolicyRule {
+  id                       String                        @id @default(cuid())
+  policyId                 String
+  objectionKey             String
+  label                    String
+  intentClassification     ObjectionIntentClassification
+  approvedResponseVariants Json
+  maximumAttempts          Int
+  followUpAction           String
+  transferEligible         Boolean                       @default(false)
+  callbackEligible         Boolean                       @default(false)
+  terminalCondition        ObjectionTerminalCondition
+  complianceFlags          Json
+  crmDisposition           String
+  createdAt                DateTime                      @default(now())
+  policy                   AvaPolicy                     @relation(fields: [policyId], references: [id], onDelete: Cascade)
+
+  @@unique([policyId, objectionKey])
+  @@index([objectionKey])
 }
 
 model ConversationTransitionRule {
@@ -975,6 +1369,8 @@ model ConversationWorkflow {
   approvalRequests ApprovalRequest[]
   handoffs         LicensedAgentHandoff[]
   memoryEntries    ConversationMemoryEntry[]
+  callbacks        CallbackRecord[]
+  structuredNotes  StructuredCrmNote[]
 
   @@index([agencyId, status, currentState])
   @@index([leadId, createdAt])
@@ -1060,11 +1456,16 @@ model AgencyZoomExecutionQueueItem {
   plannedCommandId   String
   approvalRequestId  String                   @unique
   status             ExecutionQueueStatus     @default(QUEUED)
+  statusBeforeHold   ExecutionQueueStatus?
   payload            Json
+  validationResult   Json?
   idempotencyKey     String
   attemptCount       Int                      @default(0)
   nextAttemptAt      DateTime?
   lastError          String?
+  holdReason         String?
+  reviewedByUserId   String?
+  reviewedAt         DateTime?
   approvedAt         DateTime?
   executionStartedAt DateTime?
   completedAt        DateTime?
@@ -1075,14 +1476,37 @@ model AgencyZoomExecutionQueueItem {
   lead               Lead                     @relation(fields: [leadId], references: [id], onDelete: Cascade)
   plannedCommand     PlannedAgencyZoomCommand @relation(fields: [plannedCommandId], references: [id], onDelete: Cascade)
   approvalRequest    ApprovalRequest          @relation(fields: [approvalRequestId], references: [id], onDelete: Cascade)
+  reviewedBy         User?                    @relation("QueueReviewedBy", fields: [reviewedByUserId], references: [id], onDelete: SetNull)
+  operatorEvents     QueueOperatorEvent[]
 
   @@unique([agencyId, idempotencyKey])
   @@index([agencyId, status, createdAt])
   @@index([leadId, createdAt])
 }
 
+model QueueOperatorEvent {
+  id          String                       @id @default(cuid())
+  agencyId    String
+  queueItemId String
+  action      QueueOperatorAction
+  fromStatus  ExecutionQueueStatus
+  toStatus    ExecutionQueueStatus
+  actorUserId String
+  reason      String
+  validation  Json?
+  metadata    Json?
+  occurredAt  DateTime                     @default(now())
+  createdAt   DateTime                     @default(now())
+  agency      Agency                       @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  queueItem   AgencyZoomExecutionQueueItem @relation(fields: [queueItemId], references: [id], onDelete: Cascade)
+  actorUser   User                         @relation("QueueOperatorActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([queueItemId, occurredAt])
+  @@index([agencyId, occurredAt])
+}
+
 model LicensedAgentHandoff {
-  id                       String                @id @default(cuid())
+  id                       String                    @id @default(cuid())
   agencyId                 String
   leadId                   String
   decisionPlanId           String?
@@ -1094,20 +1518,59 @@ model LicensedAgentHandoff {
   missingInformation       Json
   customerPreferences      Json
   plannedAgencyZoomActions Json
-  status                   HandoffStatus         @default(WAITING)
+  status                   HandoffStatus             @default(PREPARED)
+  attemptedDestination     String?
+  acceptedByUserId         String?
+  customerStatus           String?
+  transferDurationSeconds  Int?
+  summaryDelivered         Boolean                   @default(false)
+  completionReason         String?
+  failureReason            String?
+  retryEligible            Boolean                   @default(false)
+  callbackId               String?                   @unique
   assignedToUserId         String?
   createdByUserId          String
-  createdAt                DateTime              @default(now())
-  updatedAt                DateTime              @updatedAt
-  agency                   Agency                @relation(fields: [agencyId], references: [id], onDelete: Cascade)
-  lead                     Lead                  @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  decisionPlan             DecisionPlan?         @relation(fields: [decisionPlanId], references: [id], onDelete: SetNull)
-  workflow                 ConversationWorkflow? @relation(fields: [workflowId], references: [id], onDelete: SetNull)
-  assignedToUser           User?                 @relation("HandoffAssignedTo", fields: [assignedToUserId], references: [id], onDelete: SetNull)
-  createdByUser            User                  @relation("HandoffCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  createdAt                DateTime                  @default(now())
+  updatedAt                DateTime                  @updatedAt
+  agency                   Agency                    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  lead                     Lead                      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  decisionPlan             DecisionPlan?             @relation(fields: [decisionPlanId], references: [id], onDelete: SetNull)
+  workflow                 ConversationWorkflow?     @relation(fields: [workflowId], references: [id], onDelete: SetNull)
+  assignedToUser           User?                     @relation("HandoffAssignedTo", fields: [assignedToUserId], references: [id], onDelete: SetNull)
+  acceptedByUser           User?                     @relation("HandoffAcceptedBy", fields: [acceptedByUserId], references: [id], onDelete: SetNull)
+  createdByUser            User                      @relation("HandoffCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  callback                 CallbackRecord?           @relation(fields: [callbackId], references: [id], onDelete: SetNull)
+  dispositionEvents        HandoffDispositionEvent[]
 
   @@index([agencyId, status, urgency, createdAt])
   @@index([leadId, createdAt])
+}
+
+model HandoffDispositionEvent {
+  id                      String               @id @default(cuid())
+  agencyId                String
+  handoffId               String
+  fromStatus              HandoffStatus
+  toStatus                HandoffStatus
+  actorUserId             String
+  reason                  String
+  attemptedDestination    String?
+  acceptingEmployeeId     String?
+  customerStatus          String?
+  transferDurationSeconds Int?
+  summaryDelivered        Boolean?
+  completionReason        String?
+  failureReason           String?
+  retryEligible           Boolean?
+  metadata                Json?
+  occurredAt              DateTime             @default(now())
+  createdAt               DateTime             @default(now())
+  agency                  Agency               @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  handoff                 LicensedAgentHandoff @relation(fields: [handoffId], references: [id], onDelete: Cascade)
+  actorUser               User                 @relation("HandoffDispositionActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([handoffId, occurredAt])
+  @@index([agencyId, occurredAt])
 }
 
 model ConversationMemoryEntry {
@@ -1129,4 +1592,240 @@ model ConversationMemoryEntry {
 
   @@index([agencyId, category, occurredAt])
   @@index([leadId, occurredAt])
+}
+
+model CallbackRecord {
+  id                           String                    @id @default(cuid())
+  agencyId                     String
+  leadId                       String
+  workflowId                   String?
+  simulationSessionId          String?
+  status                       CallbackStatus            @default(REQUESTED)
+  customerRequestedAt          DateTime
+  timezone                     String
+  reason                       String
+  assignedToUserId             String?
+  preferredCommunicationMethod ContactMethod
+  notes                        String?
+  completionDisposition        String?
+  agencyZoomCommandReferences  Json
+  createdByUserId              String
+  createdAt                    DateTime                  @default(now())
+  updatedAt                    DateTime                  @updatedAt
+  agency                       Agency                    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  lead                         Lead                      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  workflow                     ConversationWorkflow?     @relation(fields: [workflowId], references: [id], onDelete: SetNull)
+  simulationSession            SimulatedProviderSession? @relation(fields: [simulationSessionId], references: [id], onDelete: SetNull)
+  assignedToUser               User?                     @relation("CallbackAssignedTo", fields: [assignedToUserId], references: [id], onDelete: SetNull)
+  createdByUser                User                      @relation("CallbackCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  attempts                     CallbackAttempt[]
+  statusEvents                 CallbackStatusEvent[]
+  handoff                      LicensedAgentHandoff?
+
+  @@index([agencyId, status, customerRequestedAt])
+  @@index([leadId, createdAt])
+  @@index([assignedToUserId, status, customerRequestedAt])
+}
+
+model CallbackStatusEvent {
+  id          String         @id @default(cuid())
+  agencyId    String
+  callbackId  String
+  fromStatus  CallbackStatus
+  toStatus    CallbackStatus
+  actorUserId String
+  reason      String
+  metadata    Json?
+  occurredAt  DateTime       @default(now())
+  createdAt   DateTime       @default(now())
+  agency      Agency         @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  callback    CallbackRecord @relation(fields: [callbackId], references: [id], onDelete: Cascade)
+  actorUser   User           @relation("CallbackStatusActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@index([callbackId, occurredAt])
+  @@index([agencyId, occurredAt])
+}
+
+model CallbackAttempt {
+  id            String                 @id @default(cuid())
+  agencyId      String
+  callbackId    String
+  actorUserId   String
+  attemptNumber Int
+  outcome       CallbackAttemptOutcome
+  notes         String?
+  attemptedAt   DateTime               @default(now())
+  createdAt     DateTime               @default(now())
+  agency        Agency                 @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  callback      CallbackRecord         @relation(fields: [callbackId], references: [id], onDelete: Cascade)
+  actorUser     User                   @relation("CallbackAttemptActor", fields: [actorUserId], references: [id], onDelete: Restrict)
+
+  @@unique([callbackId, attemptNumber])
+  @@index([agencyId, attemptedAt])
+}
+
+model StructuredCrmNote {
+  id                       String                    @id @default(cuid())
+  agencyId                 String
+  leadId                   String
+  workflowId               String?
+  simulationSessionId      String?
+  category                 StructuredNoteCategory
+  structuredFields         Json
+  summary                  String
+  confidence               NoteConfidence
+  customerConfirmed        Boolean
+  agencyVisible            Boolean                   @default(true)
+  agencyZoomCommandMapping Json
+  creatorType              ActorType
+  createdByUserId          String?
+  createdAt                DateTime                  @default(now())
+  agency                   Agency                    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  lead                     Lead                      @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  workflow                 ConversationWorkflow?     @relation(fields: [workflowId], references: [id], onDelete: SetNull)
+  simulationSession        SimulatedProviderSession? @relation(fields: [simulationSessionId], references: [id], onDelete: SetNull)
+  createdByUser            User?                     @relation("StructuredNoteCreatedBy", fields: [createdByUserId], references: [id], onDelete: SetNull)
+
+  @@index([agencyId, category, createdAt])
+  @@index([leadId, createdAt])
+}
+
+model TransferTimeoutConfiguration {
+  id             String                     @id @default(cuid())
+  scope          TransferConfigurationScope
+  agencyId       String?
+  districtId     String?
+  version        Int
+  timeoutSeconds Int                        @default(15)
+  enabled        Boolean                    @default(true)
+  effectiveDate  DateTime?
+  description    String
+  createdAt      DateTime                   @default(now())
+  agency         Agency?                    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  district       District?                  @relation(fields: [districtId], references: [id], onDelete: Cascade)
+
+  @@index([scope, enabled, effectiveDate])
+  @@index([agencyId, enabled])
+  @@index([districtId, enabled])
+}
+
+model ProviderEvent {
+  id                  String                      @id @default(cuid())
+  agencyId            String
+  simulationSessionId String?
+  providerKind        ProviderKind
+  externalEventId     String
+  eventType           String
+  status              ProviderEventStatus         @default(ACCEPTED)
+  retryClassification ProviderRetryClassification
+  payload             Json
+  idempotencyKey      String
+  errorCode           String?
+  occurredAt          DateTime
+  createdAt           DateTime                    @default(now())
+  agency              Agency                      @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  simulationSession   SimulatedProviderSession?   @relation(fields: [simulationSessionId], references: [id], onDelete: SetNull)
+
+  @@unique([agencyId, providerKind, externalEventId])
+  @@unique([agencyId, providerKind, idempotencyKey])
+  @@index([agencyId, providerKind, occurredAt])
+}
+
+model SimulationRun {
+  id                    String                     @id @default(cuid())
+  agencyId              String
+  policyImpactPreviewId String?
+  status                SimulationRunStatus        @default(RUNNING)
+  label                 String
+  policySnapshot        Json
+  startedAt             DateTime                   @default(now())
+  completedAt           DateTime?
+  createdByUserId       String
+  createdAt             DateTime                   @default(now())
+  agency                Agency                     @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  createdByUser         User                       @relation("SimulationRunCreatedBy", fields: [createdByUserId], references: [id], onDelete: Restrict)
+  sessions              SimulatedProviderSession[]
+
+  @@index([agencyId, createdAt])
+}
+
+model SimulatedProviderSession {
+  id                String                   @id @default(cuid())
+  agencyId          String
+  leadId            String?
+  simulationRunId   String
+  scenarioKey       String
+  scenarioName      String
+  status            SimulationScenarioStatus
+  report            Json
+  artifacts         Json
+  externalCallsMade Boolean                  @default(false)
+  externalCrmWrites Boolean                  @default(false)
+  aiModelContacted  Boolean                  @default(false)
+  startedAt         DateTime
+  completedAt       DateTime
+  createdAt         DateTime                 @default(now())
+  agency            Agency                   @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  lead              Lead?                    @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  simulationRun     SimulationRun            @relation(fields: [simulationRunId], references: [id], onDelete: Cascade)
+  providerEvents    ProviderEvent[]
+  callbacks         CallbackRecord[]
+  structuredNotes   StructuredCrmNote[]
+
+  @@unique([simulationRunId, scenarioKey])
+  @@index([agencyId, createdAt])
+}
+
+model RetentionPolicy {
+  id             String             @id @default(cuid())
+  agencyId       String
+  stableKey      String
+  version        Int
+  recordType     String
+  classification DataClassification
+  retentionDays  Int
+  enabled        Boolean            @default(true)
+  description    String
+  createdAt      DateTime           @default(now())
+  agency         Agency             @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@unique([agencyId, stableKey, version])
+  @@index([agencyId, recordType, enabled])
+}
+
+model RetentionMetadata {
+  id                    String                   @id @default(cuid())
+  agencyId              String
+  entityType            String
+  entityId              String
+  classification        DataClassification
+  retentionPolicyKey    String
+  retentionStartDate    DateTime
+  scheduledDeletionDate DateTime?
+  legalHold             Boolean                  @default(false)
+  deletionStatus        RetentionDeletionStatus  @default(NOT_ELIGIBLE)
+  redactionStatus       RetentionRedactionStatus @default(NOT_REQUIRED)
+  createdAt             DateTime                 @default(now())
+  updatedAt             DateTime                 @updatedAt
+  agency                Agency                   @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@unique([agencyId, entityType, entityId])
+  @@index([agencyId, scheduledDeletionDate, deletionStatus])
+  @@index([agencyId, classification])
+}
+
+model RetentionEligibilityPreview {
+  id                   String   @id @default(cuid())
+  agencyId             String
+  generatedByUserId    String
+  asOf                 DateTime
+  eligibleRecords      Json
+  approachingRecords   Json
+  blockedByLegalHold   Json
+  missingPolicyRecords Json
+  generatedAt          DateTime @default(now())
+  agency               Agency   @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  generatedByUser      User     @relation("RetentionPreviewGeneratedBy", fields: [generatedByUserId], references: [id], onDelete: Restrict)
+
+  @@index([agencyId, generatedAt])
 }

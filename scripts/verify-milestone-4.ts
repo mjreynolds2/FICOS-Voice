@@ -82,13 +82,12 @@ async function main() {
   ]);
 
   if (
-    activePolicies.length !== 1 ||
-    activePolicies[0]?.stableKey !== "ava.identity.core"
+    !activePolicies.some((policy) => policy.stableKey === "ava.identity.core")
   ) {
-    throw new Error("Only the established Ava identity policy may be active.");
+    throw new Error("The established Ava identity policy must remain active.");
   }
-  if (draftPolicies !== 9) {
-    throw new Error("Expected nine disabled behavior-policy placeholders.");
+  if (draftPolicies < 1) {
+    throw new Error("Expected at least one disabled policy draft.");
   }
   if (
     transitionRules < 1 ||
@@ -103,7 +102,16 @@ async function main() {
     queueItems.length < 1 ||
     queueItems.some(
       (item) =>
-        item.status !== ExecutionQueueStatus.QUEUED ||
+        !(
+          [
+            ExecutionQueueStatus.REVIEW_REQUIRED,
+            ExecutionQueueStatus.QUEUED,
+            ExecutionQueueStatus.APPROVED,
+            ExecutionQueueStatus.FAILED,
+            ExecutionQueueStatus.RETRY_PENDING,
+            ExecutionQueueStatus.ON_HOLD,
+          ] as ExecutionQueueStatus[]
+        ).includes(item.status) ||
         item.attemptCount !== 0 ||
         item.executionStartedAt ||
         item.completedAt,
@@ -127,7 +135,7 @@ async function main() {
   }
 
   console.log(
-    `Verified Ava framework: 1 active identity policy, ${draftPolicies} disabled drafts, ${transitionRules} technical paths, ${transitions} immutable transitions, ${memory} memory records, ${pendingApprovals} pending approvals, ${queueItems.length} unexecuted local queue item, ${handoffs} handoff, and cross-agency denial.`,
+    `Verified Ava framework regression: active identity policy preserved within ${activePolicies.length} approved active policies, ${draftPolicies} disabled draft, ${transitionRules} technical paths, ${transitions} immutable transitions, ${memory} memory records, ${pendingApprovals} pending approvals, ${queueItems.length} unexecuted local queue item, ${handoffs} handoffs, and cross-agency denial.`,
   );
 }
 

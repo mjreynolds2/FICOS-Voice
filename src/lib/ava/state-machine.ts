@@ -61,13 +61,23 @@ export function requireConversationTransition(
 }
 
 export const EXECUTION_QUEUE_TRANSITIONS = {
-  QUEUED: ["APPROVED", "CANCELLED"],
-  APPROVED: ["EXECUTING", "CANCELLED"],
+  REVIEW_REQUIRED: ["QUEUED", "REJECTED", "CANCELLED", "ON_HOLD"],
+  QUEUED: ["APPROVED", "REJECTED", "CANCELLED", "ON_HOLD"],
+  APPROVED: ["EXECUTING", "CANCELLED", "ON_HOLD"],
   EXECUTING: ["COMPLETED", "FAILED"],
   COMPLETED: [],
-  FAILED: ["RETRY_PENDING", "CANCELLED"],
+  FAILED: ["RETRY_PENDING", "CANCELLED", "ON_HOLD"],
+  REJECTED: [],
+  ON_HOLD: [
+    "REVIEW_REQUIRED",
+    "QUEUED",
+    "APPROVED",
+    "FAILED",
+    "RETRY_PENDING",
+    "CANCELLED",
+  ],
   CANCELLED: [],
-  RETRY_PENDING: ["QUEUED", "CANCELLED"],
+  RETRY_PENDING: ["QUEUED", "CANCELLED", "ON_HOLD"],
 } as const satisfies Record<
   ExecutionQueueStatus,
   readonly ExecutionQueueStatus[]
