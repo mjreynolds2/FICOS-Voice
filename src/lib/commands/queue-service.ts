@@ -20,6 +20,7 @@ import {
 } from "@/lib/commands/errors";
 import type { CommandContext } from "@/lib/commands/lead-service";
 import { requireExecutionQueueTransition } from "@/lib/ava/state-machine";
+import { serializePersistenceSafeFailure } from "@/lib/privacy/persistence-sanitizer";
 
 function queueTarget(
   action: QueueOperatorAction,
@@ -101,6 +102,13 @@ export async function operateQueueItem(
       requireExecutionQueueTransition(item.status, toStatus);
     }
     const occurredAt = new Date();
+    const safeFailure =
+      input.action === QueueOperatorAction.MARK_FAILED
+        ? serializePersistenceSafeFailure({
+            code: "LOCAL_QUEUE_FAILURE",
+            message: input.failureMessage ?? input.reason,
+          })
+        : undefined;
     const updated = await tx.agencyZoomExecutionQueueItem.update({
       where: { id: item.id },
       data: {
@@ -129,7 +137,7 @@ export async function operateQueueItem(
               : item.holdReason,
         lastError:
           input.action === QueueOperatorAction.MARK_FAILED
-            ? (input.failureMessage ?? input.reason)
+            ? safeFailure?.summary
             : item.lastError,
         nextAttemptAt:
           input.action === QueueOperatorAction.RETRY

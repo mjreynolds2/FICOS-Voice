@@ -39,6 +39,11 @@ import {
   NotFoundError,
 } from "@/lib/commands/errors";
 import type { CommandContext } from "@/lib/commands/lead-service";
+import { createCorrelationIds } from "@/lib/observability/correlation";
+import {
+  sanitizePersistenceValue,
+  serializePersistenceSafeFailure,
+} from "@/lib/privacy/persistence-sanitizer";
 
 type Transaction = Prisma.TransactionClient;
 
@@ -105,13 +110,19 @@ async function recordOperatingEvent(
   },
 ) {
   const occurredAt = new Date();
-  const metadata = json({
-    ...(input.metadata && typeof input.metadata === "object"
-      ? input.metadata
-      : {}),
-    externalNetworkRequestSent: false,
-    automaticExecutionPerformed: false,
-  });
+  const metadata = json(
+    sanitizePersistenceValue(
+      {
+        ...(input.metadata && typeof input.metadata === "object"
+          ? input.metadata
+          : {}),
+        externalNetworkRequestSent: false,
+        automaticExecutionPerformed: false,
+      },
+      { context: "audit" },
+    ),
+  );
+  const correlation = createCorrelationIds(context);
   await Promise.all([
     tx.auditEvent.create({
       data: {
@@ -123,6 +134,7 @@ async function recordOperatingEvent(
         entityType: input.entityType,
         entityId: input.entityId,
         summary: input.summary,
+        ...correlation,
         metadata,
         occurredAt,
       },
@@ -667,6 +679,13 @@ export async function transitionExecutionQueue(
       );
     }
     const occurredAt = new Date();
+    const safeFailure =
+      input.toStatus === ExecutionQueueStatus.FAILED
+        ? serializePersistenceSafeFailure({
+            code: "LOCAL_QUEUE_FAILURE",
+            message: input.errorMessage ?? "Local queue failure recorded.",
+          })
+        : undefined;
     const updated = await tx.agencyZoomExecutionQueueItem.update({
       where: { id: queueItem.id },
       data: {
@@ -685,7 +704,7 @@ export async function transitionExecutionQueue(
           input.toStatus === ExecutionQueueStatus.CANCELLED ? occurredAt : null,
         lastError:
           input.toStatus === ExecutionQueueStatus.FAILED
-            ? (input.errorMessage ?? "Local queue failure recorded.")
+            ? safeFailure?.summary
             : null,
         nextAttemptAt:
           input.toStatus === ExecutionQueueStatus.RETRY_PENDING

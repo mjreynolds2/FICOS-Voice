@@ -5,6 +5,8 @@ import {
   type TimelineEventType,
 } from "@/generated/prisma/client";
 import type { CommandContext } from "@/lib/commands/lead-service";
+import { createCorrelationIds } from "@/lib/observability/correlation";
+import { sanitizeBusinessAuditMetadata } from "@/lib/privacy/persistence-sanitizer";
 
 type Transaction = Prisma.TransactionClient;
 
@@ -25,6 +27,7 @@ export async function appendAudit(
     occurredAt?: Date;
   },
 ) {
+  const correlation = createCorrelationIds(context);
   return tx.auditEvent.create({
     data: {
       agencyId: context.agencyId,
@@ -35,8 +38,11 @@ export async function appendAudit(
       entityType: input.entityType,
       entityId: input.entityId,
       summary: input.summary,
+      ...correlation,
       metadata:
-        input.metadata === undefined ? undefined : asJson(input.metadata),
+        input.metadata === undefined
+          ? undefined
+          : asJson(sanitizeBusinessAuditMetadata(input.metadata)),
       occurredAt: input.occurredAt ?? new Date(),
     },
   });
@@ -62,7 +68,9 @@ export async function appendLeadTimeline(
       eventType: input.eventType,
       summary: input.summary,
       metadata:
-        input.metadata === undefined ? undefined : asJson(input.metadata),
+        input.metadata === undefined
+          ? undefined
+          : asJson(sanitizeBusinessAuditMetadata(input.metadata)),
       occurredAt: input.occurredAt ?? new Date(),
     },
   });

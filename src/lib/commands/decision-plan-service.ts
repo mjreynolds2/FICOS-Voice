@@ -15,6 +15,8 @@ import {
 } from "@/generated/prisma/client";
 import { AuthorizationError, NotFoundError } from "@/lib/commands/errors";
 import type { CommandContext } from "@/lib/commands/lead-service";
+import { createCorrelationIds } from "@/lib/observability/correlation";
+import { sanitizeBusinessAuditMetadata } from "@/lib/privacy/persistence-sanitizer";
 import { generateDecisionPlan } from "@/lib/decision-engine/engine";
 import type { DecisionEngineInput } from "@/lib/decision-engine/types";
 
@@ -171,14 +173,17 @@ async function writePlanEvent(
     type === "GENERATED"
       ? `Deterministic Texas decision plan v${planVersion} generated.`
       : `Decision plan v${planVersion} superseded the prior immutable plan.`;
-  const metadata = json({
-    planId,
-    planVersion,
-    previousPlanId: previousPlanId ?? null,
-    externalActionExecuted: false,
-    aiModelContacted: false,
-    callPlaced: false,
-  });
+  const metadata = json(
+    sanitizeBusinessAuditMetadata({
+      planId,
+      planVersion,
+      previousPlanId: previousPlanId ?? null,
+      externalActionExecuted: false,
+      aiModelContacted: false,
+      callPlaced: false,
+    }),
+  );
+  const correlation = createCorrelationIds(context);
   await Promise.all([
     tx.auditEvent.create({
       data: {
@@ -193,6 +198,7 @@ async function writePlanEvent(
         entityType: "DecisionPlan",
         entityId: planId,
         summary,
+        ...correlation,
         metadata,
         occurredAt,
       },

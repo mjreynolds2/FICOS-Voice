@@ -32,6 +32,8 @@ import {
   NotFoundError,
 } from "@/lib/commands/errors";
 import type { CommandContext } from "@/lib/commands/lead-service";
+import { createCorrelationIds } from "@/lib/observability/correlation";
+import { sanitizeBusinessAuditMetadata } from "@/lib/privacy/persistence-sanitizer";
 import { analyzePolicyImpact } from "@/lib/policies/policy-validation";
 import type { PolicySnapshot } from "@/lib/policies/policy-types";
 import {
@@ -704,6 +706,7 @@ export async function recordSystemSimulationAudit(
   userId: string,
   runId: string,
 ) {
+  const correlation = createCorrelationIds();
   await tx.auditEvent.create({
     data: {
       agencyId,
@@ -713,11 +716,14 @@ export async function recordSystemSimulationAudit(
       entityType: "SimulationRun",
       entityId: runId,
       summary: "Deterministic local provider simulation run completed.",
-      metadata: asJson({
-        externalCallsMade: false,
-        externalCrmWrites: false,
-        aiModelContacted: false,
-      }),
+      ...correlation,
+      metadata: asJson(
+        sanitizeBusinessAuditMetadata({
+          externalCallsMade: false,
+          externalCrmWrites: false,
+          aiModelContacted: false,
+        }),
+      ),
       occurredAt: new Date(),
     },
   });

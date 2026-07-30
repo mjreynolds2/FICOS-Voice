@@ -31,15 +31,22 @@ export type ProviderErrorCode =
   | "MAPPING_ERROR"
   | "UNKNOWN";
 
-export class ProviderError extends Error {
+export class ProviderError extends FicosError {
   constructor(
     readonly code: ProviderErrorCode,
     message: string,
     readonly retry: ProviderRetryClassification,
-    readonly details: Record<string, unknown> = {},
+    details: Record<string, unknown> = {},
   ) {
-    super(message);
-    this.name = "ProviderError";
+    super({
+      machineCode: `PROVIDER_${code}`,
+      humanDescription: message,
+      recoverability:
+        retry === "SAFE_IMMEDIATE" || retry === "SAFE_WITH_BACKOFF"
+          ? "RETRYABLE"
+          : "NON_RETRYABLE",
+      details,
+    });
   }
 }
 
@@ -80,3 +87,4 @@ export function deterministicProviderId(
   }
   return `${prefix}_${(hash >>> 0).toString(16).padStart(8, "0")}`;
 }
+import { FicosError } from "@/lib/commands/errors";

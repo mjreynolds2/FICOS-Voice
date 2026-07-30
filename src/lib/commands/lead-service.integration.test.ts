@@ -176,9 +176,27 @@ describe("Texas lead command integration", () => {
       "STATUS_CHANGED",
     ]);
     expect(audit[1]?.metadata).toMatchObject({
-      before: { texasCounty: "Travis" },
-      after: { texasCounty: "Williamson" },
+      changedFields: ["notes", "source", "texasCounty", "version"],
+      beforeFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
+      afterFingerprint: expect.stringMatching(/^[a-f0-9]{64}$/),
     });
+    const durableHistory = JSON.stringify(
+      [...audit, ...timeline].map(({ summary, metadata }) => ({
+        summary,
+        metadata,
+      })),
+    );
+    for (const rawCustomerValue of [
+      "Taylor",
+      "Scott",
+      "(512) 555-0101",
+      "5125550101",
+      "Travis",
+      "Williamson",
+      "Moved within Texas.",
+    ]) {
+      expect(durableHistory).not.toContain(rawCustomerValue);
+    }
   });
 
   it("appends granted and revoked consent without overwriting history", async () => {

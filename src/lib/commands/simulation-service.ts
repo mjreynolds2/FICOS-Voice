@@ -15,6 +15,11 @@ import { appendAudit, appendLeadTimeline, asJson } from "@/lib/commands/audit";
 import { requireAgencyPermission } from "@/lib/commands/authorization";
 import { NotFoundError } from "@/lib/commands/errors";
 import type { CommandContext } from "@/lib/commands/lead-service";
+import { createCorrelationIds } from "@/lib/observability/correlation";
+import {
+  sanitizeBusinessAuditMetadata,
+  sanitizePersistenceValue,
+} from "@/lib/privacy/persistence-sanitizer";
 import { runDeterministicSimulations } from "@/lib/simulations";
 
 function config(value: Prisma.JsonValue) {
@@ -53,6 +58,7 @@ export async function recordProviderEvent(
       },
     });
     if (existing) {
+      const correlation = createCorrelationIds(context);
       await tx.auditEvent.create({
         data: {
           agencyId: context.agencyId,
@@ -62,11 +68,14 @@ export async function recordProviderEvent(
           entityType: "ProviderEvent",
           entityId: existing.id,
           summary: "Duplicate simulated provider event safely ignored.",
-          metadata: asJson({
-            duplicateExternalEventId: input.externalEventId,
-            duplicateIdempotencyKey: input.idempotencyKey,
-            originalStatus: existing.status,
-          }),
+          ...correlation,
+          metadata: asJson(
+            sanitizeBusinessAuditMetadata({
+              duplicateExternalEventId: input.externalEventId,
+              duplicateIdempotencyKey: input.idempotencyKey,
+              originalStatus: existing.status,
+            }),
+          ),
           occurredAt: new Date(),
         },
       });
@@ -81,7 +90,9 @@ export async function recordProviderEvent(
         eventType: input.eventType,
         status: ProviderEventStatus.ACCEPTED,
         retryClassification: input.retryClassification,
-        payload: asJson(input.payload),
+        payload: asJson(
+          sanitizePersistenceValue(input.payload, { context: "provider" }),
+        ),
         idempotencyKey: input.idempotencyKey,
         errorCode: input.errorCode,
         occurredAt: input.occurredAt,

@@ -41,10 +41,15 @@ import {
   type UpsertDriverInput,
   type UpsertVehicleInput,
 } from "@/lib/commands/schemas";
+import { createCorrelationIds } from "@/lib/observability/correlation";
+import { sanitizeBusinessAuditMetadata } from "@/lib/privacy/persistence-sanitizer";
 
 export type CommandContext = {
   agencyId: string;
   userId: string;
+  requestId?: string;
+  conversationId?: string;
+  traceId?: string;
 };
 
 type Transaction = Prisma.TransactionClient;
@@ -114,7 +119,10 @@ async function recordBusinessEvent(
 ): Promise<void> {
   const occurredAt = new Date();
   const metadata =
-    event.metadata === undefined ? undefined : json(event.metadata);
+    event.metadata === undefined
+      ? undefined
+      : json(sanitizeBusinessAuditMetadata(event.metadata));
+  const correlation = createCorrelationIds(context);
 
   await Promise.all([
     tx.auditEvent.create({
@@ -127,6 +135,7 @@ async function recordBusinessEvent(
         entityType: event.entityType,
         entityId: event.entityId,
         summary: event.summary,
+        ...correlation,
         metadata,
         occurredAt,
       },
@@ -241,7 +250,7 @@ export async function createLead(
       timelineType: TimelineEventType.LEAD_CREATED,
       entityType: "Lead",
       entityId: lead.id,
-      summary: `Lead created for ${lead.firstName} ${lead.lastName}.`,
+      summary: "Lead profile created.",
       metadata: {
         after: {
           status: lead.status,
@@ -299,7 +308,7 @@ export async function updateLead(
       timelineType: TimelineEventType.LEAD_UPDATED,
       entityType: "Lead",
       entityId: input.leadId,
-      summary: `Lead profile updated for ${after.firstName} ${after.lastName}.`,
+      summary: "Lead profile updated.",
       metadata: {
         before: {
           firstName: before.firstName,
@@ -357,7 +366,7 @@ export async function archiveLead(
       timelineType: TimelineEventType.LEAD_ARCHIVED,
       entityType: "Lead",
       entityId: lead.id,
-      summary: `${lead.firstName} ${lead.lastName} was archived.`,
+      summary: "Lead archived.",
       metadata: {
         before: { archivedAt: null },
         after: { archivedAt: lead.archivedAt },
@@ -389,7 +398,7 @@ export async function restoreLead(
       timelineType: TimelineEventType.LEAD_RESTORED,
       entityType: "Lead",
       entityId: lead.id,
-      summary: `${lead.firstName} ${lead.lastName} was restored.`,
+      summary: "Lead restored.",
       metadata: {
         before: { archivedAt: before.archivedAt },
         after: { archivedAt: null },
@@ -695,7 +704,7 @@ export async function upsertDriver(
         : TimelineEventType.DRIVER_ADDED,
       entityType: "Driver",
       entityId: driver.id,
-      summary: `Driver ${driver.firstName} ${driver.lastName} ${before ? "updated" : "added"}.`,
+      summary: `Driver record ${before ? "updated" : "added"}.`,
       metadata: { before, after: driver },
     });
     return driver;

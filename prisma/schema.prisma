@@ -616,6 +616,91 @@ enum IdempotencyStatus {
   FAILED
 }
 
+enum DurableJobStatus {
+  PENDING
+  SCHEDULED
+  PROCESSING
+  RETRY_SCHEDULED
+  COMPLETED
+  FAILED
+  DEAD_LETTER
+  CANCELLED
+}
+
+enum JobAttemptOutcome {
+  COMPLETED
+  RETRY_SCHEDULED
+  FAILED
+  DEAD_LETTERED
+}
+
+enum InboxAttemptOutcome {
+  PROCESSED
+  RETRY_SCHEDULED
+  DEAD_LETTERED
+}
+
+enum MessageDeliveryStatus {
+  PENDING
+  PROCESSING
+  DELIVERED
+  RETRY_SCHEDULED
+  FAILED
+  DEAD_LETTER
+  CANCELLED
+}
+
+enum InboxProcessingStatus {
+  RECEIVED
+  QUARANTINED
+  VALIDATED
+  PROCESSING
+  PROCESSED
+  RETRY_SCHEDULED
+  REJECTED
+  FAILED
+  DEAD_LETTER
+}
+
+enum MetricKind {
+  COUNTER
+  GAUGE
+  HISTOGRAM
+}
+
+enum TraceEventStatus {
+  STARTED
+  SUCCEEDED
+  FAILED
+}
+
+enum SystemAuditEventType {
+  CONFIGURATION_VALIDATED
+  CONFIGURATION_CHANGED
+  AUTHORIZATION_CHANGED
+  POLICY_LIFECYCLE
+  QUEUE_OPERATION
+  SIMULATION_EVENT
+  STARTUP_VERIFIED
+  SHUTDOWN_INITIATED
+  SHUTDOWN_COMPLETED
+  RECOVERY_COMPLETED
+  JOB_ENQUEUED
+  JOB_RETRIED
+  JOB_DEAD_LETTERED
+  OUTBOX_ENQUEUED
+  INBOX_RECEIVED
+  WEBHOOK_REJECTED
+  RATE_LIMIT_EXCEEDED
+  WEBHOOK_REPLAY_REJECTED
+  MESSAGE_TRANSITION_REJECTED
+  INBOX_RETRIED
+  INBOX_DEAD_LETTERED
+  OUTBOX_DELIVERED
+  OUTBOX_RETRIED
+  OUTBOX_DEAD_LETTERED
+}
+
 model User {
   id                       String                         @id @default(cuid())
   email                    String                         @unique
@@ -700,6 +785,13 @@ model Agency {
   retentionPolicies        RetentionPolicy[]
   retentionMetadata        RetentionMetadata[]
   retentionPreviews        RetentionEligibilityPreview[]
+  durableJobs              DurableJob[]
+  deadLetterJobs           DeadLetterJob[]
+  outboxMessages           OutboxMessage[]
+  inboxMessages            InboxMessage[]
+  traceEvents              TraceEvent[]
+  metricEvents             MetricEvent[]
+  systemAuditEvents        SystemAuditEvent[]
 
   @@index([districtId])
 }
@@ -1017,25 +1109,30 @@ model TranscriptEntry {
 }
 
 model AuditEvent {
-  id          String         @id @default(cuid())
-  agencyId    String
-  leadId      String?
-  actorUserId String?
-  actorType   ActorType
-  eventType   AuditEventType
-  entityType  String
-  entityId    String
-  summary     String
-  metadata    Json?
-  occurredAt  DateTime
-  createdAt   DateTime       @default(now())
-  agency      Agency         @relation(fields: [agencyId], references: [id], onDelete: Cascade)
-  lead        Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
-  actorUser   User?          @relation("AuditActorUser", fields: [actorUserId], references: [id], onDelete: SetNull)
+  id             String         @id @default(cuid())
+  agencyId       String
+  leadId         String?
+  actorUserId    String?
+  actorType      ActorType
+  eventType      AuditEventType
+  entityType     String
+  entityId       String
+  summary        String
+  metadata       Json?
+  requestId      String?
+  conversationId String?
+  traceId        String?
+  occurredAt     DateTime
+  createdAt      DateTime       @default(now())
+  agency         Agency         @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  lead           Lead?          @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  actorUser      User?          @relation("AuditActorUser", fields: [actorUserId], references: [id], onDelete: SetNull)
 
   @@index([agencyId, occurredAt])
   @@index([leadId, occurredAt])
   @@index([entityType, entityId])
+  @@index([requestId])
+  @@index([traceId])
 }
 
 model TimelineEvent {
@@ -1094,6 +1191,340 @@ model IdempotencyRecord {
 
   @@unique([agencyId, commandName, idempotencyKey])
   @@index([expiresAt])
+}
+
+model DurableJob {
+  id                   String              @id @default(cuid())
+  agencyId             String?
+  agencyScopeKey       String
+  queueName            String
+  jobType              String
+  payload              Json
+  status               DurableJobStatus    @default(PENDING)
+  priority             Int                 @default(100)
+  attemptCount         Int                 @default(0)
+  maxAttempts          Int                 @default(5)
+  scheduledAt          DateTime            @default(now())
+  lockedAt             DateTime?
+  lockedBy             String?
+  leaseExpiresAt       DateTime?
+  claimToken           String?
+  claimGeneration      Int                 @default(0)
+  lastErrorCode        String?
+  lastErrorMessage     String?
+  lastErrorFingerprint String?
+  idempotencyKey       String
+  requestId            String
+  conversationId       String
+  traceId              String
+  completedAt          DateTime?
+  cancelledAt          DateTime?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  agency               Agency?             @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  attempts             DurableJobAttempt[]
+  deadLetter           DeadLetterJob?
+
+  @@unique([agencyScopeKey, queueName, jobType, idempotencyKey])
+  @@index([status, scheduledAt, priority])
+  @@index([agencyId, status, scheduledAt])
+  @@index([leaseExpiresAt])
+}
+
+model DurableJobAttempt {
+  id               String            @id @default(cuid())
+  jobId            String
+  attemptNumber    Int
+  workerId         String
+  startedAt        DateTime
+  completedAt      DateTime
+  outcome          JobAttemptOutcome
+  errorCode        String?
+  errorMessage     String?
+  errorFingerprint String?
+  retryAt          DateTime?
+  durationMs       Int
+  createdAt        DateTime          @default(now())
+  job              DurableJob        @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@unique([jobId, attemptNumber])
+  @@index([jobId, startedAt])
+}
+
+model DeadLetterJob {
+  id                 String     @id @default(cuid())
+  agencyId           String?
+  jobId              String     @unique
+  queueName          String
+  jobType            String
+  payload            Json
+  failureCode        String
+  failureMessage     String
+  failureFingerprint String
+  attempts           Int
+  requestId          String
+  conversationId     String
+  traceId            String
+  deadLetteredAt     DateTime   @default(now())
+  agency             Agency?    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  job                DurableJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+
+  @@index([agencyId, deadLetteredAt])
+  @@index([queueName, deadLetteredAt])
+}
+
+model OutboxMessage {
+  id                     String                @id @default(cuid())
+  agencyId               String?
+  agencyScopeKey         String
+  providerKind           ProviderKind
+  messageType            String
+  payload                Json
+  headers                Json
+  status                 MessageDeliveryStatus @default(PENDING)
+  attemptCount           Int                   @default(0)
+  maxAttempts            Int                   @default(5)
+  scheduledAt            DateTime              @default(now())
+  deliveredAt            DateTime?
+  deliveryClaimToken     String?
+  deliveryGeneration     Int                   @default(0)
+  deliveryWorkerId       String?
+  deliveryStartedAt      DateTime?
+  deliveryLeaseExpiresAt DateTime?
+  lastErrorCode          String?
+  lastErrorMessage       String?
+  lastErrorFingerprint   String?
+  idempotencyKey         String
+  requestId              String
+  conversationId         String
+  traceId                String
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @updatedAt
+  agency                 Agency?               @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@unique([agencyScopeKey, providerKind, messageType, idempotencyKey])
+  @@index([status, scheduledAt])
+  @@index([status, deliveryLeaseExpiresAt])
+  @@index([deliveryClaimToken, deliveryGeneration])
+  @@index([agencyId, providerKind, status])
+}
+
+model InboxMessage {
+  id                         String                       @id @default(cuid())
+  agencyId                   String?
+  agencyScopeKey             String
+  providerKind               ProviderKind
+  externalEventId            String
+  eventType                  String
+  payload                    Json
+  headers                    Json
+  status                     InboxProcessingStatus        @default(RECEIVED)
+  signatureVerified          Boolean
+  verificationEvidenceId     String?                      @unique
+  intakeReceiptId            String?                      @unique
+  verifierId                 String?
+  verifierConfigVersion      String?
+  exactSignedPayloadHash     String?
+  processingPayloadHash      String?
+  evidenceReplayIdentity     String?
+  replayKey                  String
+  idempotencyKey             String
+  attemptCount               Int                          @default(0)
+  maxAttempts                Int                          @default(5)
+  nextAttemptAt              DateTime?
+  processedAt                DateTime?
+  processingClaimToken       String?
+  processingResultClaimToken String?
+  processingGeneration       Int                          @default(0)
+  processingWorkerId         String?
+  processingStartedAt        DateTime?
+  processingLeaseExpiresAt   DateTime?
+  failureCode                String?
+  failureMessage             String?
+  failureFingerprint         String?
+  legacyStatus               String?
+  requestId                  String
+  conversationId             String
+  traceId                    String
+  receivedAt                 DateTime                     @default(now())
+  updatedAt                  DateTime                     @updatedAt
+  agency                     Agency?                      @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+  attempts                   InboxMessageAttempt[]
+  verificationEvidence       WebhookVerificationEvidence? @relation(fields: [verificationEvidenceId], references: [id], onDelete: Restrict)
+  intakeReceipt              WebhookIntakeReceipt?        @relation(fields: [intakeReceiptId], references: [id], onDelete: Restrict)
+
+  @@unique([agencyScopeKey, idempotencyKey])
+  @@unique([agencyScopeKey, providerKind, externalEventId])
+  @@index([status, nextAttemptAt])
+  @@index([status, processingLeaseExpiresAt])
+  @@index([processingClaimToken, processingGeneration])
+  @@index([agencyId, providerKind, status])
+}
+
+model InboxMessageAttempt {
+  id               String              @id @default(cuid())
+  inboxMessageId   String
+  attemptNumber    Int
+  startedAt        DateTime
+  completedAt      DateTime
+  outcome          InboxAttemptOutcome
+  errorCode        String?
+  errorMessage     String?
+  errorFingerprint String?
+  retryAt          DateTime?
+  createdAt        DateTime            @default(now())
+  inboxMessage     InboxMessage        @relation(fields: [inboxMessageId], references: [id], onDelete: Cascade)
+
+  @@unique([inboxMessageId, attemptNumber])
+  @@index([inboxMessageId, startedAt])
+}
+
+model WebhookReplayRecord {
+  id                    String                @id @default(cuid())
+  providerKind          ProviderKind
+  agencyScopeKey        String
+  verifierId            String
+  verifierConfigVersion String
+  replayKey             String
+  signatureHash         String
+  receivedAt            DateTime              @default(now())
+  expiresAt             DateTime
+  intakeReceipt         WebhookIntakeReceipt?
+
+  @@unique([agencyScopeKey, providerKind, replayKey])
+  @@index([expiresAt])
+}
+
+model WebhookVerificationEvidence {
+  id                       String                @id
+  agencyId                 String?
+  agencyScopeKey           String
+  providerKind             ProviderKind
+  providerEventId          String
+  verifierId               String
+  verifierConfigVersion    String
+  configurationFingerprint String?
+  signatureVersion         String
+  signedTimestamp          DateTime
+  exactSignedPayloadHash   String
+  processingPayloadHash    String
+  replayIdentity           String
+  inboxBindingId           String                @unique
+  intakeNonce              String?
+  verifiedAt               DateTime
+  createdAt                DateTime              @default(now())
+  inboxMessage             InboxMessage?
+  intakeReceipt            WebhookIntakeReceipt?
+
+  @@unique([agencyScopeKey, replayIdentity])
+  @@index([agencyScopeKey, providerKind, providerEventId])
+  @@index([verifierId, verifierConfigVersion])
+  @@index([providerKind, exactSignedPayloadHash])
+  @@index([providerKind, processingPayloadHash])
+  @@index([verifiedAt])
+}
+
+model TrustedWebhookVerifierRegistration {
+  id                       String       @id @default(cuid())
+  verifierId               String
+  configVersion            String
+  providerKind             ProviderKind
+  enabled                  Boolean      @default(true)
+  productionApproved       Boolean      @default(false)
+  configurationFingerprint String?
+  registeredAt             DateTime     @default(now())
+
+  @@unique([verifierId, configVersion])
+  @@index([providerKind, enabled])
+}
+
+model WebhookIntakeReceipt {
+  id                       String                      @id
+  agencyId                 String?
+  agencyScopeKey           String
+  providerKind             ProviderKind
+  externalEventId          String
+  replayRecordId           String                      @unique
+  verificationEvidenceId   String                      @unique
+  inboxId                  String                      @unique
+  verifierId               String
+  verifierConfigVersion    String
+  configurationFingerprint String
+  exactSignedPayloadHash   String
+  processingPayloadHash    String
+  replayIdentity           String
+  intakeNonce              String                      @unique
+  createdAt                DateTime                    @default(now())
+  replayRecord             WebhookReplayRecord         @relation(fields: [replayRecordId], references: [id], onDelete: Restrict)
+  verificationEvidence     WebhookVerificationEvidence @relation(fields: [verificationEvidenceId], references: [id], onDelete: Restrict)
+  inboxMessage             InboxMessage?
+
+  @@index([agencyScopeKey, providerKind, externalEventId])
+  @@index([verifierId, verifierConfigVersion, configurationFingerprint])
+}
+
+model RuntimeSchemaMetadata {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model TraceEvent {
+  id             String           @id @default(cuid())
+  agencyId       String?
+  requestId      String
+  conversationId String
+  traceId        String
+  component      String
+  operation      String
+  eventName      String
+  status         TraceEventStatus
+  durationMs     Int?
+  attributes     Json
+  occurredAt     DateTime         @default(now())
+  agency         Agency?          @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@index([traceId, occurredAt])
+  @@index([agencyId, component, occurredAt])
+}
+
+model MetricEvent {
+  id             String     @id @default(cuid())
+  agencyId       String?
+  metricKey      String
+  kind           MetricKind
+  value          Float
+  labels         Json
+  requestId      String
+  conversationId String
+  traceId        String
+  recordedAt     DateTime   @default(now())
+  agency         Agency?    @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@index([metricKey, recordedAt])
+  @@index([agencyId, metricKey, recordedAt])
+}
+
+model SystemAuditEvent {
+  id             String               @id @default(cuid())
+  agencyId       String?
+  actorUserId    String?
+  eventType      SystemAuditEventType
+  component      String
+  entityType     String
+  entityId       String
+  summary        String
+  metadata       Json
+  requestId      String
+  conversationId String
+  traceId        String
+  occurredAt     DateTime             @default(now())
+  createdAt      DateTime             @default(now())
+  agency         Agency?              @relation(fields: [agencyId], references: [id], onDelete: Cascade)
+
+  @@index([agencyId, occurredAt])
+  @@index([eventType, occurredAt])
+  @@index([traceId, occurredAt])
 }
 
 model AgencyZoomLeadProfile {

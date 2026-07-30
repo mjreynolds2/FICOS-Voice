@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { createHash } from "node:crypto";
 import { PrismaBetterSqlite3 } from "@prisma/adapter-better-sqlite3";
 import {
   ActorType,
@@ -94,6 +95,27 @@ async function dropImmutableTriggers() {
     "SimulatedProviderSession_prevent_delete",
     "RetentionEligibilityPreview_prevent_update",
     "RetentionEligibilityPreview_prevent_delete",
+    "DurableJobAttempt_prevent_update",
+    "DurableJobAttempt_prevent_delete",
+    "DeadLetterJob_prevent_update",
+    "DeadLetterJob_prevent_delete",
+    "TraceEvent_prevent_update",
+    "TraceEvent_prevent_delete",
+    "MetricEvent_prevent_update",
+    "MetricEvent_prevent_delete",
+    "SystemAuditEvent_prevent_update",
+    "SystemAuditEvent_prevent_delete",
+    "InboxMessageAttempt_prevent_update",
+    "InboxMessageAttempt_prevent_delete",
+    "WebhookVerificationEvidence_prevent_update",
+    "WebhookVerificationEvidence_prevent_delete",
+    "WebhookIntakeReceipt_prevent_update",
+    "WebhookIntakeReceipt_prevent_delete",
+    "WebhookReplayRecord_bound_prevent_update",
+    "WebhookReplayRecord_bound_prevent_delete",
+    "InboxMessage_bound_record_prevent_delete",
+    "TrustedWebhookVerifierRegistration_prevent_update",
+    "TrustedWebhookVerifierRegistration_prevent_delete",
   ];
   for (const trigger of milestoneFiveTriggers) {
     await prisma.$executeRawUnsafe(`DROP TRIGGER IF EXISTS "${trigger}"`);
@@ -137,6 +159,33 @@ async function dropImmutableTriggers() {
 }
 
 async function restoreImmutableTriggers() {
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "TrustedWebhookVerifierRegistration_prevent_update"
+    BEFORE UPDATE ON "TrustedWebhookVerifierRegistration"
+    WHEN NOT (
+      OLD."configurationFingerprint" IS NULL
+      AND NEW."configurationFingerprint" IS NOT NULL
+      AND length(NEW."configurationFingerprint") = 64
+      AND NEW."configurationFingerprint" NOT GLOB '*[^0-9a-f]*'
+      AND NEW."id" IS OLD."id"
+      AND NEW."verifierId" IS OLD."verifierId"
+      AND NEW."configVersion" IS OLD."configVersion"
+      AND NEW."providerKind" IS OLD."providerKind"
+      AND NEW."enabled" IS OLD."enabled"
+      AND NEW."productionApproved" IS OLD."productionApproved"
+      AND NEW."registeredAt" IS OLD."registeredAt"
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'Trusted verifier registrations are migration-controlled');
+    END
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "TrustedWebhookVerifierRegistration_prevent_delete"
+    BEFORE DELETE ON "TrustedWebhookVerifierRegistration"
+    BEGIN
+      SELECT RAISE(ABORT, 'Trusted verifier registrations are migration-controlled');
+    END
+  `);
   await prisma.$executeRawUnsafe(`
     CREATE TRIGGER IF NOT EXISTS "DecisionPlan_prevent_update"
     BEFORE UPDATE ON "DecisionPlan"
@@ -232,6 +281,14 @@ async function restoreImmutableTriggers() {
     "ProviderEvent",
     "SimulatedProviderSession",
     "RetentionEligibilityPreview",
+    "DurableJobAttempt",
+    "DeadLetterJob",
+    "TraceEvent",
+    "MetricEvent",
+    "SystemAuditEvent",
+    "InboxMessageAttempt",
+    "WebhookVerificationEvidence",
+    "WebhookIntakeReceipt",
   ];
   for (const table of immutableTables) {
     await prisma.$executeRawUnsafe(`
@@ -249,6 +306,36 @@ async function restoreImmutableTriggers() {
       END
     `);
   }
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "InboxMessage_bound_record_prevent_delete"
+    BEFORE DELETE ON "InboxMessage"
+    WHEN OLD."intakeReceiptId" IS NOT NULL
+    BEGIN
+      SELECT RAISE(ABORT, 'Receipt-bound inbox records cannot be deleted');
+    END
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "WebhookReplayRecord_bound_prevent_update"
+    BEFORE UPDATE ON "WebhookReplayRecord"
+    WHEN EXISTS (
+      SELECT 1 FROM "WebhookIntakeReceipt"
+      WHERE "replayRecordId" = OLD."id"
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'Accepted webhook replay reservations are immutable');
+    END
+  `);
+  await prisma.$executeRawUnsafe(`
+    CREATE TRIGGER IF NOT EXISTS "WebhookReplayRecord_bound_prevent_delete"
+    BEFORE DELETE ON "WebhookReplayRecord"
+    WHEN EXISTS (
+      SELECT 1 FROM "WebhookIntakeReceipt"
+      WHERE "replayRecordId" = OLD."id"
+    )
+    BEGIN
+      SELECT RAISE(ABORT, 'Accepted webhook replay reservations are permanent');
+    END
+  `);
   await prisma.$executeRawUnsafe(`
     CREATE TRIGGER IF NOT EXISTS "AvaPolicy_prevent_active_content_update"
     BEFORE UPDATE ON "AvaPolicy"
@@ -295,6 +382,18 @@ async function restoreImmutableTriggers() {
 async function clearDatabase() {
   await dropImmutableTriggers();
   await prisma.$transaction([
+    prisma.systemAuditEvent.deleteMany(),
+    prisma.metricEvent.deleteMany(),
+    prisma.traceEvent.deleteMany(),
+    prisma.inboxMessageAttempt.deleteMany(),
+    prisma.inboxMessage.deleteMany(),
+    prisma.webhookIntakeReceipt.deleteMany(),
+    prisma.webhookVerificationEvidence.deleteMany(),
+    prisma.webhookReplayRecord.deleteMany(),
+    prisma.outboxMessage.deleteMany(),
+    prisma.deadLetterJob.deleteMany(),
+    prisma.durableJobAttempt.deleteMany(),
+    prisma.durableJob.deleteMany(),
     prisma.retentionEligibilityPreview.deleteMany(),
     prisma.retentionMetadata.deleteMany(),
     prisma.retentionPolicy.deleteMany(),
@@ -389,7 +488,27 @@ async function createHistory(
 }
 
 async function main() {
+  if (process.env.APP_ENV === "production") {
+    throw new Error("Development seed is forbidden in production.");
+  }
   await clearDatabase();
+  const developmentFingerprint = createHash("sha256")
+    .update(
+      [
+        "development-simulation",
+        process.env.WEBHOOK_VERIFIER_ID ?? "ficos.crm.hmac-sha256",
+        process.env.WEBHOOK_VERIFIER_CONFIG_VERSION ?? "1",
+        process.env.DEV_SESSION_SECRET ?? "missing-development-secret",
+      ].join(":"),
+    )
+    .digest("hex");
+  await prisma.trustedWebhookVerifierRegistration.updateMany({
+    where: {
+      verifierId: process.env.WEBHOOK_VERIFIER_ID ?? "ficos.crm.hmac-sha256",
+      configVersion: process.env.WEBHOOK_VERIFIER_CONFIG_VERSION ?? "1",
+    },
+    data: { configurationFingerprint: developmentFingerprint },
+  });
 
   const owner = await prisma.user.create({
     data: {

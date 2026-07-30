@@ -33,6 +33,7 @@ import {
   requireCallbackTransition,
   requireHandoffTransition,
 } from "@/lib/operations/state-machines";
+import { serializePersistenceSafeFailure } from "@/lib/privacy/persistence-sanitizer";
 
 type Transaction = Prisma.TransactionClient;
 
@@ -370,6 +371,12 @@ export async function transitionHandoffDisposition(
       });
     }
 
+    const safeFailure = input.failureReason
+      ? serializePersistenceSafeFailure({
+          code: "HANDOFF_FAILURE",
+          message: input.failureReason,
+        })
+      : undefined;
     const updated = await tx.licensedAgentHandoff.update({
       where: { id: handoff.id },
       data: {
@@ -382,7 +389,7 @@ export async function transitionHandoffDisposition(
           input.transferDurationSeconds ?? handoff.transferDurationSeconds,
         summaryDelivered: input.summaryDelivered ?? handoff.summaryDelivered,
         completionReason: input.completionReason ?? handoff.completionReason,
-        failureReason: input.failureReason ?? handoff.failureReason,
+        failureReason: safeFailure?.summary ?? handoff.failureReason,
         retryEligible: input.retryEligible ?? handoff.retryEligible,
         callbackId,
       },
@@ -401,7 +408,7 @@ export async function transitionHandoffDisposition(
         transferDurationSeconds: input.transferDurationSeconds,
         summaryDelivered: input.summaryDelivered,
         completionReason: input.completionReason,
-        failureReason: input.failureReason,
+        failureReason: safeFailure?.summary,
         retryEligible: input.retryEligible,
         metadata: asJson({
           simulated: true,

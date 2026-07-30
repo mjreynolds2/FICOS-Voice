@@ -1,26 +1,34 @@
-import { z } from "zod";
+import {
+  getRuntimeConfig,
+  validateRuntimeConfig,
+  type RuntimeConfig,
+} from "@/lib/config/runtime-config";
 
-const serverEnvSchema = z.object({
-  DATABASE_URL: z.string().min(1),
-  ENABLE_DEV_ACCESS_GATE: z
-    .enum(["true", "false"])
-    .transform((value) => value === "true"),
-  DEV_ACCESS_CODE: z.string().min(8),
-  DEV_SESSION_SECRET: z.string().min(32),
-  DEV_USER_EMAIL: z.email(),
-});
+export type ServerEnv = Pick<
+  RuntimeConfig,
+  | "DATABASE_URL"
+  | "ENABLE_DEV_ACCESS_GATE"
+  | "DEV_ACCESS_CODE"
+  | "DEV_SESSION_SECRET"
+  | "DEV_USER_EMAIL"
+>;
 
-export type ServerEnv = z.infer<typeof serverEnvSchema>;
-
-let cachedEnv: ServerEnv | undefined;
+function serverFields(config: RuntimeConfig): ServerEnv {
+  return {
+    DATABASE_URL: config.DATABASE_URL,
+    ENABLE_DEV_ACCESS_GATE: config.ENABLE_DEV_ACCESS_GATE,
+    DEV_ACCESS_CODE: config.DEV_ACCESS_CODE,
+    DEV_SESSION_SECRET: config.DEV_SESSION_SECRET,
+    DEV_USER_EMAIL: config.DEV_USER_EMAIL,
+  };
+}
 
 export function getServerEnv(): ServerEnv {
-  cachedEnv ??= serverEnvSchema.parse(process.env);
-  return cachedEnv;
+  return serverFields(getRuntimeConfig());
 }
 
 export function validateServerEnv(
   input: Record<string, string | undefined>,
 ): ServerEnv {
-  return serverEnvSchema.parse(input);
+  return serverFields(validateRuntimeConfig(input));
 }
